@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/config.test.mjs && node tests/ui.test.mjs && node --test tests/releases.test.mjs"
+    "test": "npm run test:unit && node tests/ui.test.mjs",
+    "test:unit": "node --test tests/config.test.mjs tests/permissions.test.mjs tests/releases.test.mjs ../backend/tests/handler.test.mjs"
   },
   "devDependencies": {
     "linkedom": "0.18.12",
