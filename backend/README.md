@@ -8,7 +8,7 @@ Os perfis iniciais são Operador (nível 1), Consulta (2) e Administrador (3). A
 
 ## Implantação
 
-1. Aplicar `migrations/access_profiles.sql` no projeto já usado pelo painel. A migração preserva as autorizações de plataformas existentes e atribui um perfil equivalente a cada tipo atual.
+1. Aplicar `migrations/access_profiles.sql` e `migrations/device_platform_guard.sql`, nesta ordem, no projeto já usado pelo painel. A migração preserva as autorizações de plataformas existentes e atribui um perfil equivalente a cada tipo atual.
 2. Executar `tests/access_profiles.sql`: os cenários revertem suas alterações em subtransação e conferem que os usuários reais permanecem idênticos.
 3. Implantar `functions/georede-access-v2/index.ts` e `handler.ts`, preservando `verify_jwt=false`. O handler mantém a validação explícita de usuário e sessão no servidor.
 4. Publicar `gneves-control/` na hospedagem existente somente após o backend estar disponível.

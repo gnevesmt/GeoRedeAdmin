@@ -18,7 +18,7 @@ begin
   if not exists(select 1 from public.organization_members where user_id=member and role='member' and mobile_allowed and desktop_allowed) then raise exception 'dual member failed';end if;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',member,'role','authenticated')::text,true);
   result:=private.access_lease(repeat('e',64),'desktop','Regression temporary','test');
-  if result->>'allowed'<>'true' then raise exception 'member Desktop lease failed: %',result;end if;
+  if result->>'allowed' is distinct from 'true' then raise exception 'member Desktop lease failed: %',result;end if;
   -- Existing Desktop administrator gains Mobile with a valid branch and seat.
   perform set_config('request.jwt.claims',jsonb_build_object('role','service_role')::text,true);
   n:=private.access_seats(org,branch);
@@ -27,6 +27,11 @@ begin
   perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'role','authenticated')::text,true);
   result:=private.access_lease(repeat('d',64),'mobile','Regression temporary','test');
   if result->>'mode'='product_not_authorized' then raise exception 'admin Mobile rejected';end if;
+  perform set_config('request.jwt.claims',jsonb_build_object('role','service_role')::text,true);
+  perform private.access_admin('approve_device',jsonb_build_object('organization_id',org,'device_id',(select id from public.license_devices where organization_id=org and user_id=administrator and kind='mobile' and device_key=administrator::text||':'||repeat('d',64))),actor);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'role','authenticated')::text,true);
+  result:=private.access_lease(repeat('d',64),'mobile','Regression temporary','test');
+  if result->>'allowed' is distinct from 'true' then raise exception 'admin Mobile approval failed: %',result;end if;
   perform set_config('request.jwt.claims',jsonb_build_object('role','service_role')::text,true);
   -- A view-only administrator cannot edit, even through the RPC directly.
   perform private.access_admin('save_user',jsonb_build_object('organization_id',org,'user_id',administrator,'permission_profile_id',consultation),actor);
