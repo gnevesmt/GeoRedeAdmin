@@ -1,6 +1,7 @@
 import {renderAudit,showUserDetails,showDeviceDetails} from './access-view.js';
 import {installHelp} from './help.js';
 import {createReleasePanel} from './releases.js';
+import {createOfficePanel} from './office.js';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Nome interno de configuração e endpoints mantidos para compatibilidade com o backend existente. 
@@ -26,8 +27,9 @@ async function releaseRequest(action,values={},file=null,progress=()=>{}) {
 const AREAS={users:'Usuários',branches:'Filiais',devices:'Dispositivos',rules:'Licença e regras',profiles:'Perfis e permissões'};
 const can=(area,edit=false)=>role==='master'||(data.permissions?.[area]?.view===true&&(!edit||data.permissions?.[area]?.edit===true));
 const releasePanel=createReleasePanel(releaseRequest,{readOnly:PREVIEW_MODE});
+const officePanel=createOfficePanel({getState:()=>({data,clients,org,role}),api,refresh:loadClients,open,notice,newUser:()=>userEditor(null,'office'),readOnly:PREVIEW_MODE});
 async function loadClients(){const r=await api('clients');role=r.role;clients=r.clients;plans=r.plans;$('#roleName').textContent=role==='master'?'Master • administração central':'Administrador Desktop • filiais atribuídas';org=clients.some(c=>c.id===org)?org:clients[0]?.id;$('#clientSelect').innerHTML=clients.map(c=>`<option value="${esc(c.id)}">${esc(c.trade_name||c.legal_name)}</option>`).join('');$('#clientSelect').value=org||'';await refresh();}
-async function refresh(){data=org?await api('dashboard'):{};render();$('#newUser').disabled=!org;$('#newBranch').disabled=!org;$('#rulesForm button.primary').disabled=!org;$$('[data-master]').forEach(e=>e.hidden=role!=='master');releasePanel.setAccess(role==='master');applyPermissions();lockPreviewControls();}
+async function refresh(){data=org?await api('dashboard'):{};render();$('#newUser').disabled=!org;$('#newBranch').disabled=!org;$('#rulesForm button.primary').disabled=!org;$$('[data-master]').forEach(e=>e.hidden=role!=='master');releasePanel.setAccess(role==='master');applyPermissions();officePanel.render();activateProduct($$('[data-product]').find(b=>b.getAttribute('aria-selected')==='true')?.dataset.product||'pontogeo');lockPreviewControls();}
 function render(){
  const branches=data.branches||[],users=data.users||[],rules=data.rules||{};
  $('#branchCount').textContent=branches.length;$('#seatCount').textContent=branches.reduce((n,b)=>n+b.used,0)+' / '+branches.reduce((n,b)=>n+b.mobile_limit,0);$('#expiryContext').textContent=data.license?.current_period_end?new Date(data.license.current_period_end).toLocaleDateString('pt-BR'):'—';$('#offlineContext').textContent=(rules.offline_hours??72)+' horas';
@@ -47,12 +49,12 @@ $('#loginForm').addEventListener('reset',()=>hidePasswords($('#loginForm')));
 $('#editor').addEventListener('close',()=>{hidePasswords($('#editorForm'));$('#editorForm').reset();});
 const branchSelect=value=>`<label>Filial<select name="branch_id" required>${(data.branches||[]).filter(b=>b.active).map(b=>`<option value="${esc(b.id)}" ${b.id===value?'selected':''}>${esc(b.name)} (${b.used}/${b.mobile_limit})</option>`).join('')}</select></label>`;
 function open(title,fields,save,submitLabel='Salvar'){$('#editorForm button[type=submit]').textContent=submitLabel;$('#editorTitle').textContent=title;$('#editorFields').innerHTML=fields;$('#editorError').textContent='';editing=save;$('#editor').showModal();}
-function userEditor(u){
+function userEditor(u,platform='mobile'){
  const requestId=crypto.randomUUID();
  const profileOptions=(data.permission_profiles||[]).filter(p=>p.active);
  open(u?'Editar usuário':'Cadastrar usuário',input('Nome completo','full_name',u?.full_name,'text','required maxlength="120"')+input('Login','username',u?.username,'text','required pattern="[a-z0-9._-]{3,60}"')+(u?'':input('Senha temporária','password','','password','required minlength="8" autocomplete="new-password"'))+
  (!u||role==='master'?`<label>Tipo de usuário<select name="member_role"><option value="member" ${!u||u.role==='member'?'selected':''}>Operador</option><option value="${u?.role==='owner'?'owner':'admin'}" ${u&&u.role!=='member'?'selected':''}>Administrador</option></select></label>`:'')+
- `<fieldset><legend>Aplicativos autorizados</legend><p class="small">Use o mesmo login e senha nos aplicativos selecionados.</p><label class="check"><input name="mobile_allowed" type="checkbox" ${!u||u.mobile_allowed?'checked':''}>Mobile</label><label class="check"><input name="desktop_allowed" type="checkbox" ${u?.desktop_allowed?'checked':''}>Desktop</label></fieldset>`+
+ `<fieldset><legend>Aplicativos autorizados</legend><p class="small">Use o mesmo login e senha nos aplicativos selecionados.</p><label class="check"><input name="mobile_allowed" type="checkbox" ${u?u.mobile_allowed?'checked':'':platform==='mobile'?'checked':''}>Mobile</label><label class="check"><input name="desktop_allowed" type="checkbox" ${u?u.desktop_allowed?'checked':'':platform==='office'?'checked':''}>Desktop</label></fieldset>`+
  (role==='master'&&profileOptions.length?`<label>Perfil de permissões do painel<select name="permission_profile_id">${profileOptions.map(p=>`<option value="${esc(p.id)}" ${p.id===u?.permission_profile_id||(!u&&p.name==='Operador')?'selected':''}>${esc(p.name)} · Nível ${p.level}</option>`).join('')}</select></label><p class="small">O tipo Administrador permite entrar no painel. O perfil define as áreas de consulta e edição. O acesso aos aplicativos é independente.</p>`:'')+
  branchSelect(u?.branch_id)+(!u?'<label class="check"><input type="checkbox" name="recreate_deleted">Criar uma nova identidade se este login pertenceu a uma conta excluída</label>':'')+(u?`<label class="check"><input name="active" type="checkbox" ${u.active?'checked':''}>Usuário ativo</label>`:''),async fd=>{
   const mobile=fd.has('mobile_allowed'),desktop=fd.has('desktop_allowed');
@@ -98,7 +100,7 @@ function branchEditor(b){open(b?'Editar filial':'Cadastrar filial',input('Nome d
 $('#newClient').onclick=()=>open('Cadastrar cliente',input('Razão social','legal_name','','text','required')+input('Nome fantasia','trade_name')+input('Documento','document')+`<label>Plano<select name="plan_id">${plans.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`+input('Vencimento','expires_at','','datetime-local','required'),fd=>{const v=Object.fromEntries(fd);v.expires_at=new Date(v.expires_at).toISOString();return api('create_client',v);});
 $('#rulesForm').onsubmit=async e=>{e.preventDefault();try{const v=Object.fromEntries(new FormData(e.target));v.expires_at=new Date(v.expires_at).toISOString();await api('set_rules',v);await refresh();notice('Regras atualizadas.');}catch(e){notice(e.message,true);}};
 $('#enable').onclick=async()=>{try{await api('enable_client');await refresh();}catch(e){notice(e.message,true);}};
-document.body.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.closest('#updatesPanel')||b.closest('#publishConfirm'))return;try{
+document.body.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.closest('#updatesPanel')||b.closest('#publishConfirm'))return;if(b.closest('#officeModule')&&!b.dataset.viewUser&&!b.dataset.viewDevice)return;try{
  if(b.dataset.editProfile)profileEditor(data.permission_profiles.find(p=>p.id===b.dataset.editProfile));
  else if(b.dataset.viewUser)showUserDetails(document,data,b.dataset.viewUser);
  else if(b.dataset.viewDevice)showDeviceDetails(document,data,b.dataset.viewDevice);
@@ -113,11 +115,12 @@ document.body.addEventListener('click',async e=>{const b=e.target.closest('butto
 
 
 
-// Navegação GNEVES Control: não cria licenças nem publica versões de outros produtos.
+// Each product keeps its own navigation; accounts and the client license stay shared.
 function activateProduct(product){
  if(!['pontogeo','office','siger'].includes(product))return;
  if(product!=='pontogeo'&&role!=='master')return;
  const pontogeo=product==='pontogeo';
+ $('#app>.license-context').hidden=product==='office';
  $$('[data-product]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.product===product)));
  const activeTab=$$('[data-tab]').find(button=>button.getAttribute('aria-selected')==='true')?.dataset.tab||'users';
  const top=$('#app > .top'),metrics=$('#app > .metrics'),nav=$('#app > nav');
@@ -134,12 +137,12 @@ $$('[data-product]').forEach(button=>button.addEventListener('click',()=>activat
 function lockPreviewControls(){
  if(!PREVIEW_MODE)return;
  const banner=document.querySelector('#previewBanner');if(banner)banner.hidden=false;
- document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!['refresh','refreshReleases','clearUserFilters'].includes(b.id)&&!b.dataset.viewUser&&!b.dataset.viewDevice){b.disabled=true;b.dataset.unavailable='Ambiente de homologação somente para consulta.';}});
+ document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!b.hasAttribute('data-office-tab')&&!b.hasAttribute('data-office-refresh')&&!['refresh','refreshReleases','clearUserFilters'].includes(b.id)&&!b.dataset.viewUser&&!b.dataset.viewDevice){b.disabled=true;b.dataset.unavailable='Ambiente de homologação somente para consulta.';}});
  document.querySelectorAll('#app input:not([type=hidden]):not([type=search]),#app textarea').forEach(x=>x.disabled=true);
 }
 if(PREVIEW_MODE){
  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!b.closest('#app'))return;
- if(b.hasAttribute('data-tab')||b.hasAttribute('data-product')||['refresh','refreshReleases','clearUserFilters'].includes(b.id)||b.dataset.viewUser||b.dataset.viewDevice)return;
+ if(b.hasAttribute('data-tab')||b.hasAttribute('data-product')||b.hasAttribute('data-office-tab')||b.hasAttribute('data-office-refresh')||['refresh','refreshReleases','clearUserFilters'].includes(b.id)||b.dataset.viewUser||b.dataset.viewDevice)return;
  e.preventDefault();e.stopImmediatePropagation();notice('Ambiente de testes somente para consulta. Nenhuma alteração será efetuada.');},true);
  document.querySelector('#releaseFile')?.addEventListener('click',e=>e.preventDefault(),true);
 }
