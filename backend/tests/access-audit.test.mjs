@@ -115,3 +115,13 @@ test('new private audit tables have RLS enabled and no public/anon/authenticated
  const rows=await q(`select c.relname,c.relrowsecurity,has_table_privilege('anon',c.oid,'SELECT') anon_read,has_table_privilege('authenticated',c.oid,'SELECT') authenticated_read from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relname in ('access_identity_refs','access_account_origins','access_device_history','access_deletions')`);
  assert.equal(rows.length,4);assert.ok(rows.every(r=>r.relrowsecurity&&!r.anon_read&&!r.authenticated_read));
 });
+
+test('real backend SQL role can call public RPC without granting access to client roles',async()=>{
+ const permissions=(await q(`select has_function_privilege('service_role','private.access_admin(text,jsonb,uuid)','EXECUTE') backend,has_function_privilege('anon','private.access_admin(text,jsonb,uuid)','EXECUTE') anon,has_function_privilege('authenticated','private.access_admin(text,jsonb,uuid)','EXECUTE') client`))[0];
+ assert.deepEqual(permissions,{backend:true,anon:false,client:false});
+ await db.transaction(async tx=>{
+  await tx.exec("set local role service_role; set local request.jwt.claim.role='service_role'");
+  const result=await tx.query('select public.georede_access_admin($1,$2::jsonb,$3::uuid) data',['dashboard',JSON.stringify({organization_id:ids.org}),ids.master]);
+  assert.equal(result.rows[0].data.ok,true);assert.equal(result.rows[0].data.access_audit_version,1);
+ });
+});
