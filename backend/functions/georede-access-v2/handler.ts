@@ -1,6 +1,6 @@
 /* Factory shared by the deployed Edge Function and local HTTP integration tests.
  * Roles are read from the DB; no role or actor supplied by the client is trusted. */
-export function accessHandler(admin: any, allowedOrigins: string[]) {
+export function accessHandler(admin: any, allowedOrigins: string[], options: {readOnly?: boolean, source?: 'office'|'control'} = {}) {
  const origins = new Set(allowedOrigins);
  return async (req: Request): Promise<Response> => {
   const origin = req.headers.get('origin') || '';
@@ -23,8 +23,11 @@ export function accessHandler(admin: any, allowedOrigins: string[]) {
    const body=await req.json();
    if(!body || typeof body!=='object' || Array.isArray(body)) return reply({error:'Requisição inválida.'},400);
    const actorId=auth.data.user.id;
+   if(options.readOnly && !['clients','dashboard'].includes(body.action))return reply({error:'Ambiente de homologação somente para consulta.'},403);
+   // Do not accept provenance or actors from the payload. Native legacy requests remain unknown.
+   const source=options.source || (origin && origins.has(origin) ? 'control' : null);
    const call=async(action: string,payload: any)=>{
-    const r=await admin.rpc('georede_access_admin',{p_action:action,p_payload:payload,p_actor_id:actorId});
+    const r=await admin.rpc('georede_access_admin',{p_action:action,p_payload:{...payload,_source:source},p_actor_id:actorId});
     if(r.error) throw r.error;return r.data;
    };
    if(body.action==='clients') {
@@ -49,23 +52,33 @@ export function accessHandler(admin: any, allowedOrigins: string[]) {
     // Internal Auth email is never returned or used as an authorization claim.
     const email=crypto.randomUUID()+'@login.georede.invalid';
     const payload={organization_id:body.organization_id,branch_id:body.branch_id,member_role:body.member_role,mobile_allowed:body.mobile_allowed,desktop_allowed:body.desktop_allowed,permission_profile_id:body.permission_profile_id,username,full_name:fullName,email};
-    const reserve=await call('reserve_user',payload);let createdId: string|undefined;
-    try{
-     const creation=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{username,full_name:fullName,georede_provision_token:reserve.reservation_id},app_metadata:{georede_role:'operator',georede_active:true,access_provision_id:reserve.reservation_id}});
-     if(creation.error||!creation.data?.user)throw creation.error||new Error('Falha no cadastro.');
-     createdId=creation.data.user.id;
-     await call('complete_user',{organization_id:body.organization_id,reservation_id:reserve.reservation_id,user_id:createdId});
-     return reply({ok:true,message:'Usuário cadastrado.',user_id:createdId});
-    }catch(error){
-     // If completion committed but its response was lost, preserve the account.
-     if(createdId){
-      const membership=await admin.from('organization_members').select('user_id').eq('organization_id',body.organization_id).eq('user_id',createdId).maybeSingle();
-      if(membership.data)return reply({ok:true,message:'Usuário cadastrado.',user_id:createdId});
-      if(!membership.error)await admin.from('profiles').update({active:false}).eq('id',createdId);
-     }
-     try{await call('cancel_user',{organization_id:body.organization_id,reservation_id:reserve.reservation_id});}catch{/* Preserve reservation for audit and expiry if state is uncertain. */}
-     throw error;
+    const reserve=await call('reserve_user',{...payload,...(body.request_id?{request_id:body.request_id}:{}),...(body.recreate_deleted===true?{recreate_deleted:true}:{})});
+    if(reserve.status==='completed'&&reserve.user_id)return reply({ok:true,message:'Usuário já cadastrado.',user_id:reserve.user_id});
+    const reservation={organization_id:body.organization_id,reservation_id:reserve.reservation_id};
+    let state=await call('provision_state',reservation);
+    let createdId=state.user_id;
+    if(!createdId){
+     const creation=await admin.auth.admin.createUser({email:reserve.email||email,password,email_confirm:true,
+      user_metadata:{username,full_name:fullName,georede_provision_token:reserve.reservation_id},
+      app_metadata:{georede_role:'operator',georede_active:true,access_provision_id:reserve.reservation_id}});
+     if(creation.error||!creation.data?.user){
+      // A concurrent retry may have created the same reserved Auth identity already.
+      state=await call('provision_state',reservation);createdId=state.user_id;
+      if(!createdId)throw creation.error||new Error('Cadastro não confirmado; repita a mesma solicitação.');
+     }else createdId=creation.data.user.id;
     }
+    await call('complete_user',{...reservation,user_id:createdId});
+    return reply({ok:true,message:'Usuário cadastrado.',user_id:createdId});
+   }
+   if(body.action==='delete_user'){
+    const target={organization_id:body.organization_id,user_id:body.user_id,request_id:body.request_id,confirm_login:body.confirm_login};
+    const operation=await call('prepare_delete',target);
+    if(operation.state==='completed')return reply(operation);
+    const deleted=await admin.auth.admin.deleteUser(body.user_id,false);
+    // Auth user already absent after a response loss: SQL finish independently verifies every operational table.
+    if(deleted.error && deleted.error.status!==404 && deleted.error.code!=='user_not_found')
+     return reply({error:'Exclusão pendente: a conta foi bloqueada. Repita a mesma solicitação para concluir.',code:'deletion_pending'},409);
+    return reply(await call('finish_delete',target));
    }
    if(body.action==='reset_password'){
     const password=typeof body.password==='string'?body.password:'';
@@ -77,7 +90,7 @@ export function accessHandler(admin: any, allowedOrigins: string[]) {
     await call('password_reset_done',target);
     return reply({ok:true,message:'Senha redefinida.'});
    }
-   const actions=new Set(['dashboard','create_client','save_branch','set_rules','set_admin_branches','enable_client','set_client_active','save_user','approve_device','revoke_device','save_permission_profile']);
+   const actions=new Set(['dashboard','create_client','save_branch','set_rules','set_admin_branches','enable_client','set_client_active','save_user','approve_device','revoke_device','save_permission_profile','set_user_state']);
    if(!actions.has(body.action))return reply({error:'Ação inválida.'},400);
    return reply(await call(body.action,body));
   }catch(e: any){

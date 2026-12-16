@@ -1,3 +1,8 @@
 node_modules/
 *-homologacao.png
 GNEVES-Control-*.png
+
+gneves-control/review/
+gneves-control/ui-test-results.json
+gneves-control/GeoRedeAdmin-senha-mobile.png
+gneves-control/supabase/.temp/

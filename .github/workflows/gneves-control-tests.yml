@@ -35,3 +35,5 @@ jobs:
             gneves-control/GNEVES-Control-Office.png
             gneves-control/GNEVES-Control-SIGER.png
             gneves-control/GNEVES-Control-Homologacao-Leitura.png
+            gneves-control/review/*.png
+            gneves-control/review/test-results.json

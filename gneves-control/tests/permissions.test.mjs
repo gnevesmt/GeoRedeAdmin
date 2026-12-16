@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {parseHTML} from 'linkedom';
+import {renderAudit,showUserDetails,showDeviceDetails} from '../access-view.js';
+import {installHelp} from '../help.js';
 
 function fixture(role,permissions){
  const {document,window}=parseHTML(fs.readFileSync(new URL('../index.html',import.meta.url),'utf8'));
@@ -10,7 +12,8 @@ function fixture(role,permissions){
  document.querySelector('#editor').showModal=function(){this.setAttribute('open','');};
  for(const form of document.querySelectorAll('form'))Object.defineProperty(form,'elements',{value:new Proxy({}, {get:(_,name)=>form.querySelector(`[name="${String(name)}"]`)})});
  let source=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8').replace("import {createReleasePanel} from './releases.js';",'const createReleasePanel=()=>({setAccess(){}});');
- const context=vm.createContext({document,window,URL,console,location:window.location});
+ source=source.replace(/^import .*?;$/gm,'');
+ const context=vm.createContext({document,window,URL,console,crypto,renderAudit,showUserDetails,showDeviceDetails,installHelp,location:window.location});
  vm.runInContext(source+`;role=${JSON.stringify(role)};org='org';data=${JSON.stringify({permissions,users:[],branches:[{id:'branch',active:true,name:'Filial',used:0,mobile_limit:10}],permission_profiles:[{id:'profile',name:'Consulta',level:2,active:true,permissions}],rules:{},devices:[]})};applyPermissions();this.testApi={userEditor,profileEditor};`,context,{timeout:2000});
  return {document,api:{userEditor:u=>vm.runInContext('testApi.userEditor('+JSON.stringify(u)+')',context,{timeout:2000}),profileEditor:()=>vm.runInContext('testApi.profileEditor()',context,{timeout:2000})}};
 }

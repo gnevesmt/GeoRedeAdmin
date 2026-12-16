@@ -1,3 +1,5 @@
+import {renderAudit,showUserDetails,showDeviceDetails} from './access-view.js';
+import {installHelp} from './help.js';
 import {createReleasePanel} from './releases.js';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -28,11 +30,11 @@ async function loadClients(){const r=await api('clients');role=r.role;clients=r.
 async function refresh(){data=org?await api('dashboard'):{};render();$('#newUser').disabled=!org;$('#newBranch').disabled=!org;$('#rulesForm button.primary').disabled=!org;$$('[data-master]').forEach(e=>e.hidden=role!=='master');releasePanel.setAccess(role==='master');applyPermissions();lockPreviewControls();}
 function render(){
  const branches=data.branches||[],users=data.users||[],rules=data.rules||{};
- $('#branchCount').textContent=branches.length;$('#seatCount').textContent=branches.reduce((n,b)=>n+b.used,0)+' / '+branches.reduce((n,b)=>n+b.mobile_limit,0);$('#expiry').textContent=data.license?.current_period_end?new Date(data.license.current_period_end).toLocaleDateString('pt-BR'):'—';$('#offline').textContent=(rules.offline_hours??72)+' horas';
+ $('#branchCount').textContent=branches.length;$('#seatCount').textContent=branches.reduce((n,b)=>n+b.used,0)+' / '+branches.reduce((n,b)=>n+b.mobile_limit,0);$('#expiryContext').textContent=data.license?.current_period_end?new Date(data.license.current_period_end).toLocaleDateString('pt-BR'):'—';$('#offlineContext').textContent=(rules.offline_hours??72)+' horas';
  const bn=id=>branches.find(b=>b.id===id)?.name||'—';
- $('#userRows').innerHTML=users.map(u=>`<tr><td><b>${esc(u.full_name)}</b><br><span class="small">${esc(u.username)}</span></td><td>${esc((data.permission_profiles||[]).find(p=>p.id===u.permission_profile_id)?.name||(u.role==='member'?'Operador':'Administrador'))}<br><span class="small">${[u.mobile_allowed?'Mobile':'',u.desktop_allowed?'Desktop':''].filter(Boolean).join(' + ')||'Sem plataforma'}</span></td><td>${esc(bn(u.branch_id))}</td><td class="${u.active&&u.profile_active?'success':'danger'}">${u.active&&u.profile_active?'Ativo':'Bloqueado'}</td><td><div class="actions"><button data-edit-user="${esc(u.user_id)}">Editar</button><button data-password="${esc(u.user_id)}">Senha</button>${role==='master'&&u.role!=='member'?`<button data-assign="${esc(u.user_id)}">Filiais</button>`:''}</div></td></tr>`).join('')||'<tr><td colspan="5">Nenhum usuário nas filiais autorizadas.</td></tr>';
  $('#branchRows').innerHTML=branches.map(b=>`<tr><td>${esc(b.name)}</td><td>${b.used} / ${b.mobile_limit}</td><td>${b.active?'Ativa':'Inativa'}</td>${role==='master'?`<td><button data-edit-branch="${esc(b.id)}">Editar limite</button></td>`:''}</tr>`).join('')||'<tr><td colspan="4">Nenhuma filial atribuída.</td></tr>';
- $('#deviceRows').innerHTML=(data.devices||[]).map(d=>{const count=(data.replacements||[]).filter(r=>r.user_id===d.user_id).length,limited=d.kind==='mobile'&&count>=rules.replacement_limit&&role!=='master';return`<tr><td>${esc(d.display_name||d.device_key.slice(-12))}<br><span class="small">${esc(d.kind)}</span></td><td>${esc(users.find(u=>u.user_id===d.user_id)?.full_name||'—')}</td><td>${esc({active:'Autorizado',pending:'Pendente',revoked:'Revogado'}[d.status]||d.status)}</td><td>${count} / ${rules.replacement_limit}</td><td>${d.status==='active'?`<button data-revoke="${esc(d.id)}">Revogar</button>`:`<button data-approve="${esc(d.id)}" ${limited?'disabled':''}>${limited?'Exige Master':'Autorizar'}</button>`}</td></tr>`;}).join('')||'<tr><td colspan="5">Sem solicitações de aparelhos.</td></tr>';
+ const savedBranch=$('#branchFilter').value;$('#branchFilter').innerHTML='<option value="">Todas</option>'+branches.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');$('#branchFilter').value=branches.some(b=>b.id===savedBranch)?savedBranch:'';
+ renderAudit(document,data,role,can('users',true));
  for(const k of ['offline_hours','replacement_limit','replacement_window_days'])$('#rulesForm').elements[k].value=rules[k]??'';
  const expiry=new Date(data.license?.current_period_end);$('#rulesForm').elements.expires_at.value=Number.isNaN(expiry.valueOf())?'':new Date(expiry-expiry.getTimezoneOffset()*60000).toISOString().slice(0,16);
  $$('#rulesForm input').forEach(e=>e.disabled=role!=='master'||!org);$('#activation').textContent=!org?'Cadastre o primeiro cliente para definir suas filiais e acessos.':rules.enabled?'Controle por filial habilitado neste ambiente.':'Controle v2 desativado. O Master deve mapear os usuários existentes antes de ativar.';$('#enable').disabled=!org||rules.enabled===true;
@@ -46,15 +48,16 @@ $('#editor').addEventListener('close',()=>{hidePasswords($('#editorForm'));$('#e
 const branchSelect=value=>`<label>Filial<select name="branch_id" required>${(data.branches||[]).filter(b=>b.active).map(b=>`<option value="${esc(b.id)}" ${b.id===value?'selected':''}>${esc(b.name)} (${b.used}/${b.mobile_limit})</option>`).join('')}</select></label>`;
 function open(title,fields,save){$('#editorTitle').textContent=title;$('#editorFields').innerHTML=fields;$('#editorError').textContent='';editing=save;$('#editor').showModal();}
 function userEditor(u){
+ const requestId=crypto.randomUUID();
  const profileOptions=(data.permission_profiles||[]).filter(p=>p.active);
  open(u?'Editar usuário':'Cadastrar usuário',input('Nome completo','full_name',u?.full_name,'text','required maxlength="120"')+input('Login','username',u?.username,'text','required pattern="[a-z0-9._-]{3,60}"')+(u?'':input('Senha temporária','password','','password','required minlength="8" autocomplete="new-password"'))+
- (role==='master'?`<label>Tipo de usuário<select name="member_role"><option value="member" ${!u||u.role==='member'?'selected':''}>Operador</option><option value="${u?.role==='owner'?'owner':'admin'}" ${u&&u.role!=='member'?'selected':''}>Administrador</option></select></label>`:'')+
+ (!u||role==='master'?`<label>Tipo de usuário<select name="member_role"><option value="member" ${!u||u.role==='member'?'selected':''}>Operador</option><option value="${u?.role==='owner'?'owner':'admin'}" ${u&&u.role!=='member'?'selected':''}>Administrador</option></select></label>`:'')+
  `<fieldset><legend>Aplicativos autorizados</legend><p class="small">Use o mesmo login e senha nos aplicativos selecionados.</p><label class="check"><input name="mobile_allowed" type="checkbox" ${!u||u.mobile_allowed?'checked':''}>Mobile</label><label class="check"><input name="desktop_allowed" type="checkbox" ${u?.desktop_allowed?'checked':''}>Desktop</label></fieldset>`+
  (role==='master'&&profileOptions.length?`<label>Perfil de permissões do painel<select name="permission_profile_id">${profileOptions.map(p=>`<option value="${esc(p.id)}" ${p.id===u?.permission_profile_id||(!u&&p.name==='Operador')?'selected':''}>${esc(p.name)} · Nível ${p.level}</option>`).join('')}</select></label><p class="small">O tipo Administrador permite entrar no painel. O perfil define as áreas de consulta e edição. O acesso aos aplicativos é independente.</p>`:'')+
- branchSelect(u?.branch_id)+(u?`<label class="check"><input name="active" type="checkbox" ${u.active?'checked':''}>Usuário ativo</label>`:''),async fd=>{
+ branchSelect(u?.branch_id)+(!u?'<label class="check"><input type="checkbox" name="recreate_deleted">Criar uma nova identidade se este login pertenceu a uma conta excluída</label>':'')+(u?`<label class="check"><input name="active" type="checkbox" ${u.active?'checked':''}>Usuário ativo</label>`:''),async fd=>{
   const mobile=fd.has('mobile_allowed'),desktop=fd.has('desktop_allowed');
   if(!mobile&&!desktop)throw Error('Selecione Mobile, Desktop ou ambos.');
-  let values={...Object.fromEntries(fd),mobile_allowed:mobile,desktop_allowed:desktop};
+  let values={...Object.fromEntries(fd),mobile_allowed:mobile,desktop_allowed:desktop,...(!u?{request_id:requestId,recreate_deleted:fd.has('recreate_deleted')}:{})};
   if(u)values={...values,user_id:u.user_id,active:fd.has('active')};
   await api(u?'save_user':'create_user',values);
  });
@@ -73,9 +76,9 @@ function profileEditor(profile){
 }
 function applyPermissions(){
  $('#profileRows').innerHTML=(data.permission_profiles||[]).map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${p.level}</td><td>${Object.entries(AREAS).filter(([k])=>p.permissions?.[k]?.view).map(([k,label])=>`${label}: ${p.permissions[k].edit?'consulta e edição':'consulta'}`).join(' · ')||'Sem acesso ao painel'}</td><td>${role==='master'?`<button data-edit-profile="${esc(p.id)}">Editar perfil</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4">Nenhum perfil disponível.</td></tr>';
- $$('[data-tab]').forEach(b=>{if(b.dataset.tab!=='updates')b.hidden=!can(b.dataset.tab);});
- $('#newUser').disabled=!org||!can('users',true);$('#newProfile').hidden=role!=='master';
- $$('[data-edit-user],[data-password]').forEach(b=>b.hidden=!can('users',true));
+ $$('[data-tab]').forEach(b=>{if(['sessions','deletions'].includes(b.dataset.tab))b.hidden=role!=='master';else if(b.dataset.tab!=='updates')b.hidden=!can(b.dataset.tab);});
+ $('#newUser').disabled=!org||!can('users',true);$('#newUser').dataset.unavailable=!org?'Selecione ou cadastre um cliente antes de criar usuários.':!can('users',true)?'Seu perfil não permite cadastrar usuários.':'';$('#newProfile').hidden=role!=='master';
+ $$('[data-edit-user],[data-password],[data-state-user],[data-delete-user]').forEach(b=>b.hidden=!can('users',true));
  $$('[data-approve],[data-revoke]').forEach(b=>b.hidden=!can('devices',true));
  const current=$$('[data-tab]').find(b=>b.getAttribute('aria-selected')==='true'&&!b.hidden)||$$('[data-tab]').find(b=>!b.hidden);
  $$('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===current)));
@@ -83,7 +86,7 @@ function applyPermissions(){
  $('.metrics').hidden=!can('branches')&&!can('rules');
 }
 $('#newProfile').onclick=()=>profileEditor();
-$('#loginForm').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button[type="submit"]');button.disabled=true;try{session=await http('/functions/v1/georede-access-login',Object.fromEntries(new FormData(e.target)),false);e.target.reset();await loadClients();$('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=false;$('#notice').hidden=true;}catch(e){session=null;notice(e.message,true);}finally{hidePasswords(e.target);button.disabled=false;}};
+$('#loginForm').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button[type="submit"]');button.disabled=true;try{session=await http('/functions/v1/georede-access-login',Object.fromEntries(new FormData(e.target)),false);e.target.reset();await loadClients();document.body.classList.add('authenticated');$('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=false;$('#notice').hidden=true;}catch(e){session=null;notice(e.message,true);}finally{hidePasswords(e.target);button.disabled=false;}};
 $('#logout').onclick=async()=>{try{await http('/auth/v1/logout',{});}catch{}session=null;location.reload();};
 $('#clientSelect').onchange=async e=>{org=e.target.value;try{await refresh();}catch(e){notice(e.message,true);}};
 $('#refresh').onclick=async()=>{try{await loadClients();notice('Informações atualizadas.');}catch(e){notice(e.message,true);}};
@@ -97,6 +100,10 @@ $('#rulesForm').onsubmit=async e=>{e.preventDefault();try{const v=Object.fromEnt
 $('#enable').onclick=async()=>{try{await api('enable_client');await refresh();}catch(e){notice(e.message,true);}};
 document.body.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.closest('#updatesPanel')||b.closest('#publishConfirm'))return;try{
  if(b.dataset.editProfile)profileEditor(data.permission_profiles.find(p=>p.id===b.dataset.editProfile));
+ else if(b.dataset.viewUser)showUserDetails(document,data,b.dataset.viewUser);
+ else if(b.dataset.viewDevice)showDeviceDetails(document,data,b.dataset.viewDevice);
+ else if(b.dataset.stateUser){b.disabled=true;await api('set_user_state',{user_id:b.dataset.stateUser,active:b.dataset.active==='true'});await refresh();notice('Situação da conta atualizada.');}
+ else if(b.dataset.deleteUser){const user=data.users.find(u=>u.user_id===b.dataset.deleteUser);const requestId=crypto.randomUUID();open('Excluir usuário',`<p>Excluir a conta <b>${esc(user.username)}</b>? O acesso será bloqueado e o cadastro removido. Projetos, pontos e fotos serão preservados.</p><p>Digite o login para confirmar esta exclusão.</p>`+input('Login da conta','confirm_login','','text','required autocomplete="off"'),async fd=>{if(fd.get('confirm_login')!==user.username)throw Error('O login deve corresponder à conta selecionada.');await api('delete_user',{user_id:user.user_id,confirm_login:fd.get('confirm_login'),request_id:requestId});});}
  else if(b.dataset.editUser)userEditor(data.users.find(u=>u.user_id===b.dataset.editUser));
  else if(b.dataset.editBranch)branchEditor(data.branches.find(x=>x.id===b.dataset.editBranch));
  else if(b.dataset.password)open('Redefinir senha',input('Nova senha','password','','password','required minlength="8" autocomplete="new-password"'),fd=>api('reset_password',{user_id:b.dataset.password,password:fd.get('password')}));
@@ -127,12 +134,19 @@ $$('[data-product]').forEach(button=>button.addEventListener('click',()=>activat
 function lockPreviewControls(){
  if(!PREVIEW_MODE)return;
  const banner=document.querySelector('#previewBanner');if(banner)banner.hidden=false;
- document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!['refresh','refreshReleases'].includes(b.id))b.disabled=true;});
- document.querySelectorAll('#app input:not([type=hidden]),#app textarea').forEach(x=>x.disabled=true);
+ document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!['refresh','refreshReleases','clearUserFilters'].includes(b.id)&&!b.dataset.viewUser&&!b.dataset.viewDevice){b.disabled=true;b.dataset.unavailable='Ambiente de homologação somente para consulta.';}});
+ document.querySelectorAll('#app input:not([type=hidden]):not([type=search]),#app textarea').forEach(x=>x.disabled=true);
 }
 if(PREVIEW_MODE){
  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!b.closest('#app'))return;
- if(b.hasAttribute('data-tab')||b.hasAttribute('data-product')||['refresh','refreshReleases'].includes(b.id))return;
+ if(b.hasAttribute('data-tab')||b.hasAttribute('data-product')||['refresh','refreshReleases','clearUserFilters'].includes(b.id)||b.dataset.viewUser||b.dataset.viewDevice)return;
  e.preventDefault();e.stopImmediatePropagation();notice('Ambiente de testes somente para consulta. Nenhuma alteração será efetuada.');},true);
  document.querySelector('#releaseFile')?.addEventListener('click',e=>e.preventDefault(),true);
 }
+
+for(const id of ['userSearch','profileFilter','statusFilter','originFilter','branchFilter','deviceSearch','deviceStatus']){
+ document.getElementById(id).addEventListener(id.endsWith('Search')?'input':'change',()=>{renderAudit(document,data,role,can('users',true));applyPermissions();lockPreviewControls();});
+}
+$('#clearUserFilters').onclick=()=>{for(const id of ['userSearch','profileFilter','statusFilter','originFilter','branchFilter'])document.getElementById(id).value='';renderAudit(document,data,role,can('users',true));applyPermissions();lockPreviewControls();};
+$('#closeDetails').onclick=()=>$('#details').close();
+installHelp(document);
