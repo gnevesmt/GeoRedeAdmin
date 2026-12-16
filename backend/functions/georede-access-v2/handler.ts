@@ -1,3 +1,4 @@
+import {verifyInstaller} from './office-download.ts';
 /* Factory shared by the deployed Edge Function and local HTTP integration tests.
  * Roles are read from the DB; no role or actor supplied by the client is trusted. */
 export function accessHandler(admin: any, allowedOrigins: string[], options: {readOnly?: boolean, source?: 'office'|'control'} = {}) {
@@ -23,7 +24,7 @@ export function accessHandler(admin: any, allowedOrigins: string[], options: {re
    const body=await req.json();
    if(!body || typeof body!=='object' || Array.isArray(body)) return reply({error:'Requisição inválida.'},400);
    const actorId=auth.data.user.id;
-   if(options.readOnly && !['clients','dashboard'].includes(body.action))return reply({error:'Ambiente de homologação somente para consulta.'},403);
+   if(options.readOnly && !['clients','dashboard','office_catalog'].includes(body.action))return reply({error:'Ambiente de homologação somente para consulta.'},403);
    // Do not accept provenance or actors from the payload. Native legacy requests remain unknown.
    const source=options.source || (origin && origins.has(origin) ? 'control' : null);
    const call=async(action: string,payload: any)=>{
@@ -90,7 +91,13 @@ export function accessHandler(admin: any, allowedOrigins: string[], options: {re
     await call('password_reset_done',target);
     return reply({ok:true,message:'Senha redefinida.'});
    }
-   const actions=new Set(['dashboard','create_client','save_branch','set_rules','set_admin_branches','enable_client','set_client_active','save_user','approve_device','revoke_device','save_permission_profile','set_user_state']);
+   if(body.action==='save_office_release'){
+    await call('office_catalog',{}); // Master authorization before any network request.
+    let verified;
+    try{verified=await verifyInstaller(body.download_url);}catch(e:any){return reply({error:e.message||'Não foi possível validar o link do instalador.'},400);}
+    return reply(await call('save_office_release',{release_id:body.release_id,version:body.version,channel:body.channel,notes:body.notes,...verified}));
+   }
+   const actions=new Set(['dashboard','office_catalog','set_desktop_access','office_approve_device','office_revoke_device','create_client','save_branch','set_rules','set_admin_branches','enable_client','set_client_active','save_user','approve_device','revoke_device','save_permission_profile','set_user_state']);
    if(!actions.has(body.action))return reply({error:'Ação inválida.'},400);
    return reply(await call(body.action,body));
   }catch(e: any){
