@@ -8,5 +8,5 @@ origins.push('https://gneves-control.pages.dev');
 origins.push('https://painel.gnevesmt.com.br');
 if(!url||!secret||!origins.length)throw new Error('Configure URL, chave do servidor e origens autorizadas.');
 const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
-Deno.serve(accessHandler(admin,origins));
+Deno.serve(accessHandler(admin,origins,{readOnly:Deno.env.get('GNEVES_CONTROL_READ_ONLY')==='true'}));
 
