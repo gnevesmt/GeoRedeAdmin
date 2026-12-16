@@ -6,7 +6,7 @@
   "scripts": {
     "test": "npm run test:unit && npm run test:db && node tests/ui.test.mjs && node tests/audit-ui.test.mjs",
     "test:unit": "node --test tests/config.test.mjs tests/permissions.test.mjs tests/releases.test.mjs ../backend/tests/handler.test.mjs",
-    "test:db": "node --test ../backend/tests/access-audit.test.mjs ../backend/tests/access-http.test.mjs ../backend/tests/office.test.mjs"
+    "test:db": "node --test ../backend/tests/access-audit.test.mjs ../backend/tests/access-http.test.mjs ../backend/tests/office.test.mjs ../backend/tests/access-limits.test.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",

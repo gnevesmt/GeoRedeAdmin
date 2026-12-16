@@ -21,3 +21,17 @@ A retirada da autorização é reconhecida na próxima validação online; conce
 ## Validação
 
 Testes isolados usam PostgreSQL/PGlite, o handler HTTP real e Auth simulado; não criam nem alteram contas reais. Incluem permissões, rejeição de destinos externos/HTML/redirect, limite Desktop, proteção de contas, geração Mobile preservada, transições Desktop e autoria não falsificável. Os testes de navegador cobrem navegação, filtros, cancelamento/confirmação, detalhes, licença, catálogo, histórico, retorno ao App e quatro larguras de tela. A regressão anterior de login, cadastro, exclusão e APK continua na mesma suíte.
+
+## Limites por cliente e filial
+
+O Master configura os totais e a distribuição em **Limites de administradores** (Office > Usuários/Licença, ou App > Usuários) e **Limites do App** (App > Usuários/Filiais). A soma inclui filiais inativas e não pode ultrapassar o total do cliente. A configuração é atômica e inclui todas as filiais do cliente.
+
+Administradores contam como contas cadastradas, incluindo inativos e proprietários; Master não ocupa vaga. Mobile mantém o consumo anterior de contas ativas autorizadas, além das reservas em andamento. Cada cadastro reserva vaga por até o prazo oficial existente, e sua conclusão converte a reserva sem contá-la duas vezes. Uma conta com ambos os acessos pode consumir as cotas correspondentes. Transferências e alterações de perfil são verificadas no banco, inclusive para caminhos antigos suportados.
+
+A migração `20261216025211_control_administrator_limits.sql` acrescenta campos opcionais. Nenhum limite administrativo é atribuído na implantação. O total Mobile herda o contrato atual até o Master configurar uma restrição específica, que não pode exceder o teto vigente da licença. Filiais administrativas antigas sem cota são distribuídas na primeira configuração; administradores antigos sem filial preservam acesso e contam no total até serem atribuídos a uma filial. Novos administradores exigem filial quando o total está configurado. Os logins seguem únicos em todo o sistema e cada conta mantém seu cliente.
+
+`set_access_limits` é exclusivo do Master e recebe `organization_id`, `product` (`administrators` ou `mobile`), `total_limit` inteiro de 0 a 10000 e `branch_limits` com uma entrada por filial (`branch_id`, `limit`). A soma e os mínimos de ocupação são verificados no cliente e no servidor; a atualização não modifica sessões, senhas, contas, autorizações ou gerações de concessões. A auditoria registra o login autenticado, total e distribuição.
+
+A validação de reservas e de vínculos usa o mesmo bloqueio da organização. Gatilhos de conferência diferidos permitem redistribuir capacidade entre filiais em uma transação e verificam o estado final. Funcionalidades do App instalado continuam usando o mesmo backend; não foi alterado seu APK. Interfaces antigas podem precisar apresentar as mensagens novas de quota com tradução mais amigável; o servidor aplica a regra independentemente disso.
+
+A filial para contagem de cotas é a filial de cadastro (`organization_members.branch_id`). Permissões para administrar outras filiais (`desktop_admin_branches`) não duplicam a mesma conta em diferentes cotas.

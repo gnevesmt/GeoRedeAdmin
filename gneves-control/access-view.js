@@ -29,8 +29,8 @@ export function renderAudit(document,data,role,canEdit){
  $('#userResultCount').textContent=`${filterUsers(users,filters).length} de ${users.length} contas`;
  const counts=data.account_counts;
  $('#adminCount').textContent=counts?`${counts.administrators} / ${counts.administrator_limit??'—'}`:'Não disponível';
- $('#adminLimitNote').textContent=counts?.administrator_limit==null?'Limite específico não definido no contrato atual':'Contas cadastradas / limite autorizado';
- $('#mobileRegistered').textContent=counts?`${counts.mobile_registered} cadastradas · uso inclui ativas e reservas`:'Contagem de cadastro não disponível';
+ $('#adminLimitNote').textContent=counts?.administrator_limit==null?'Limite de administradores não definido':`Inclui inativos · ${counts.administrator_reserved??0} reservas em andamento`;
+ $('#mobileRegistered').textContent=counts?`${counts.mobile_registered} cadastradas · total do cliente: ${counts.mobile_total_limit??'não definido'}`:'Contagem de cadastro não disponível';
  $('#deviceCount').textContent=counts?.authorized_devices??'Não disponível';
  $('#sessionCount').textContent=counts?.valid_sessions??'Não disponível';
  $('#sessionNote').textContent='Sessões válidas; presença não confirmada';
