@@ -69,7 +69,7 @@ O handler possui contexto interno opcional `source:'office'`, configurável excl
 | --- | --- | --- |
 | `set_user_state` | `user_id`, `active` booleano, `organization_id` | Habilita ou bloqueia conforme permissões/cota. Inativar também remove sessões da conta; preserva o cadastro |
 | `save_user` | Campos existentes de edição | Continua compatível; não apaga autoria/origem. Conta em exclusão não pode ser alterada |
-| `delete_user` | `user_id`, `confirm_login`, UUID `request_id`, `organization_id` | Inicia ou retoma a exclusão autenticada. Sucesso somente após remoção confirmada |
+| `delete_user` | `user_id`, `confirm_login`, UUID `request_id`, `organization_id` | Inicia ou retoma a exclusão autenticada. O painel obtém `confirm_login` da conta selecionada após o clique explícito em Confirmar exclusão, sem pedir redigitação. Sucesso somente após remoção confirmada |
 | `approve_device` / `revoke_device` | `device_id`, `organization_id` | Regras existentes de autorização/substituição e nova auditoria |
 | `reset_password` | `user_id`, `password`, `organization_id` | Fluxo existente preservado |
 

@@ -15,7 +15,7 @@ export function installHelp(document,delay=2000){
  if(button.dataset.tab)return descriptions[button.dataset.tab];
  if(button.dataset.product)return 'Consulte a administração e a integração disponíveis para este sistema.';
  if(button.hasAttribute('data-toggle-password'))return button.getAttribute('aria-pressed')==='true'?'Oculte a senha na tela sem alterar o conteúdo.':'Mostre a senha digitada para conferir o conteúdo.';
- if(button.dataset.deleteUser)return 'Remova a conta após confirmar o login, preservando a evidência mínima da exclusão.';
+ if(button.dataset.deleteUser)return 'Remova a conta selecionada após sua confirmação, preservando a evidência mínima da exclusão.';
  if(button.dataset.password)return 'Redefina a senha desta conta pelo fluxo administrativo autorizado.';
  if(button.dataset.approve)return 'Autorize o equipamento conforme a licença e as permissões disponíveis.';
  if(button.dataset.revoke)return 'Retire a autorização do aparelho; o bloqueio offline segue o prazo vigente.';

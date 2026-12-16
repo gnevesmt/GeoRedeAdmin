@@ -46,7 +46,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-toggle-pas
 $('#loginForm').addEventListener('reset',()=>hidePasswords($('#loginForm')));
 $('#editor').addEventListener('close',()=>{hidePasswords($('#editorForm'));$('#editorForm').reset();});
 const branchSelect=value=>`<label>Filial<select name="branch_id" required>${(data.branches||[]).filter(b=>b.active).map(b=>`<option value="${esc(b.id)}" ${b.id===value?'selected':''}>${esc(b.name)} (${b.used}/${b.mobile_limit})</option>`).join('')}</select></label>`;
-function open(title,fields,save){$('#editorTitle').textContent=title;$('#editorFields').innerHTML=fields;$('#editorError').textContent='';editing=save;$('#editor').showModal();}
+function open(title,fields,save,submitLabel='Salvar'){$('#editorForm button[type=submit]').textContent=submitLabel;$('#editorTitle').textContent=title;$('#editorFields').innerHTML=fields;$('#editorError').textContent='';editing=save;$('#editor').showModal();}
 function userEditor(u){
  const requestId=crypto.randomUUID();
  const profileOptions=(data.permission_profiles||[]).filter(p=>p.active);
@@ -103,7 +103,7 @@ document.body.addEventListener('click',async e=>{const b=e.target.closest('butto
  else if(b.dataset.viewUser)showUserDetails(document,data,b.dataset.viewUser);
  else if(b.dataset.viewDevice)showDeviceDetails(document,data,b.dataset.viewDevice);
  else if(b.dataset.stateUser){b.disabled=true;await api('set_user_state',{user_id:b.dataset.stateUser,active:b.dataset.active==='true'});await refresh();notice('Situação da conta atualizada.');}
- else if(b.dataset.deleteUser){const user=data.users.find(u=>u.user_id===b.dataset.deleteUser);const requestId=crypto.randomUUID();open('Excluir usuário',`<p>Excluir a conta <b>${esc(user.username)}</b>? O acesso será bloqueado e o cadastro removido. Projetos, pontos e fotos serão preservados.</p><p>Digite o login para confirmar esta exclusão.</p>`+input('Login da conta','confirm_login','','text','required autocomplete="off"'),async fd=>{if(fd.get('confirm_login')!==user.username)throw Error('O login deve corresponder à conta selecionada.');await api('delete_user',{user_id:user.user_id,confirm_login:fd.get('confirm_login'),request_id:requestId});});}
+ else if(b.dataset.deleteUser){const user=data.users.find(u=>u.user_id===b.dataset.deleteUser);const requestId=crypto.randomUUID();open('Excluir usuário',`<p>Confirma a exclusão deste usuário?</p><p><b>${esc(user.full_name||user.username)}</b><br>Login: <b>${esc(user.username)}</b></p><p>O acesso será bloqueado e o cadastro removido. Projetos, pontos e fotos serão preservados.</p>`,async()=>{await api('delete_user',{user_id:user.user_id,confirm_login:user.username,request_id:requestId});},'Confirmar exclusão');}
  else if(b.dataset.editUser)userEditor(data.users.find(u=>u.user_id===b.dataset.editUser));
  else if(b.dataset.editBranch)branchEditor(data.branches.find(x=>x.id===b.dataset.editBranch));
  else if(b.dataset.password)open('Redefinir senha',input('Nova senha','password','','password','required minlength="8" autocomplete="new-password"'),fd=>api('reset_password',{user_id:b.dataset.password,password:fd.get('password')}));
