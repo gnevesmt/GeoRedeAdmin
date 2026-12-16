@@ -16,7 +16,7 @@ Versão de desenvolvimento: **0.4.0**. Escopo solicitado por Gilmar em 15/12/202
 - Sessões válidas e última atividade são mostradas sem presumir presença online. Os serviços atuais não comprovam o vínculo entre cada sessão Auth e seu aparelho: esses campos permanecem “Não informado”.
 - Balões em botões e ícones após aproximadamente dois segundos, também por foco de teclado, com fechamento ao sair, navegar, pressionar Esc ou mudar a área visível. Controles desabilitados recebem foco por um invólucro e explicam sua indisponibilidade.
 
-O login atual e a autenticação foram preservados. A sugestão visual de login permanece uma proposta separada, conforme o arquivo de requisitos enviado.
+A autenticação foi preservada. Após a solicitação de Gilmar para aplicar a tela de login aprovada, o visual recebeu a marca clara sem caixa branca, composição em duas colunas, fundo geométrico, controle de senha por ícone de olho e botão Entrar no painel.
 
 ## Conferência do ambiente existente
 
@@ -58,8 +58,8 @@ Comando completo em `gneves-control/`: `npm ci`, instalar o Chromium suportado p
 | Camada | Resultado |
 | --- | --- |
 | Testes unitários já existentes | 21 aprovados, incluindo permissões, login, visibilidade de senha e publicação de APK |
-| PostgreSQL local e HTTP | 12 testes aprovados, executando a migração e as funções SQL reais em PGlite, com autenticação simulada |
-| Fluxos existentes no navegador | 23 fluxos aprovados com respostas HTTP de teste |
+| PostgreSQL local e HTTP | 13 testes aprovados, executando a migração e as funções SQL reais em PGlite, com autenticação simulada |
+| Fluxos existentes no navegador | 26 fluxos aprovados com respostas HTTP de teste |
 | Nova interface com SQL e handler reais locais | 41 verificações aprovadas: cadastros dos dois tipos, login do criador, filtros, detalhes, estados, exclusão com confirmação/cancelamento, histórico de dispositivos, sessão sem presença presumida e balões |
 | Responsividade | 1536, 1365, 1024, 760 e 390 px; zoom CSS 100%, 125% e 150%; rolagem das tabelas e navegação móvel sem sobreposição |
 | Evidências | Capturas das telas efetivamente implementadas, com contas exclusivamente sintéticas |

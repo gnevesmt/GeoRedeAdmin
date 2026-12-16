@@ -17,7 +17,20 @@ for(const role of ['master','client_admin']){
   return r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',body:JSON.stringify(payload)});
  });
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:8765');
- await page.locator('[name=login]').fill('teste');await page.locator('[name=password]').fill('testpassword');await checkPasswordToggle(page,'#loginForm','testpassword');assert.equal(calls.length,0);await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.locator('#app').waitFor({state:'visible',timeout:10000}).catch(async err=>{console.error('LOGIN DEBUG',{notice:await page.locator('#notice').textContent(),errors});throw err;});
+ if(role==='master'){
+  fs.mkdirSync('review',{recursive:true});
+  for(const [width,height] of [[1365,768],[1365,640],[390,844]]){
+   await page.setViewportSize({width,height});
+   const dims=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+   assert.ok(dims.scroll<=dims.width+1,'Login must not overflow horizontally');
+   if(width>720){const button=await page.locator('#loginForm button.primary').boundingBox();assert.ok(button.y>=0&&button.y+button.height<=height,'Login submit must fit the desktop viewport');const layout=await page.evaluate(()=>({height:document.documentElement.clientHeight,scroll:document.documentElement.scrollHeight}));assert.ok(layout.scroll<=layout.height+1,'Approved desktop login must fit without page scrolling');}
+   assert.equal(await page.locator('#login img').count(),0,'Use the header brand without repeating its logo in the card');
+   await page.screenshot({path:'review/GNEVES_Control_Login_'+width+'x'+height+'.png',fullPage:true});passed++;
+  }
+  await page.setViewportSize({width:1440,height:1040});
+ }
+
+ await page.locator('[name=login]').fill('teste');await page.locator('[name=password]').fill('testpassword');await checkPasswordToggle(page,'#loginForm','testpassword');assert.equal(calls.length,0);await page.getByRole('button',{name:'Entrar no painel',exact:true}).click();await page.locator('#app').waitFor({state:'visible',timeout:10000}).catch(async err=>{console.error('LOGIN DEBUG',{notice:await page.locator('#notice').textContent(),errors});throw err;});
  assert.equal(await page.locator('#offlineContext').innerText(),'72 horas');assert.equal(await page.locator('#userRows b').first().innerText(),'Equipe <A>');passed++;
  await page.locator('#newUser').click();await page.locator('#editor [name=full_name]').fill('Equipe B');await page.locator('#editor [name=username]').fill('equipe.b');await page.locator('#editor [name=password]').fill('Testpass123');const countBeforeToggle=calls.length;await checkPasswordToggle(page,'#editor','Testpass123');assert.equal(calls.length,countBeforeToggle);await page.locator('#editor button.primary').click();await page.locator('#editor').waitFor({state:'hidden'});await page.locator('[data-edit-user="operator-b"]').waitFor({state:'visible'});assert.equal(await page.locator('#userRows tr').count(),2);passed++;
  await page.locator('[data-password="operator-b"]').click();await page.locator('#editor [name=password]').fill('NewTestpass123');await checkPasswordToggle(page,'#editor','NewTestpass123');await page.locator('#editor').getByRole('button',{name:'Exibir senha',exact:true}).click();await page.locator('#cancel').click();await page.locator('#newUser').click();assert.equal(await page.locator('#editor [name=password]').getAttribute('type'),'password');assert.equal(await page.locator('#editor [name=password]').inputValue(),'');await page.setViewportSize({width:360,height:800});await page.locator('#editor [name=password]').fill('MobileTest123');await checkPasswordToggle(page,'#editor','MobileTest123');const box=await page.locator('#editor [data-toggle-password]').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=360);await page.screenshot({path:'GeoRedeAdmin-senha-mobile.png'});await page.locator('#cancel').click();await page.setViewportSize({width:1440,height:1040});
@@ -54,7 +67,7 @@ for(const role of ['master','client_admin']){
   else throw Error('Unexpected request in fresh-catalog test: '+body.action);
   return r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',body:JSON.stringify(payload)});
  });
- await page.goto('http://127.0.0.1:8765');await page.locator('[name=login]').fill('master.test');await page.locator('[name=password]').fill('SyntheticTest123');await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.locator('#app').waitFor({state:'visible'});
+ await page.goto('http://127.0.0.1:8765');await page.locator('[name=login]').fill('master.test');await page.locator('[name=password]').fill('SyntheticTest123');await page.getByRole('button',{name:'Entrar no painel',exact:true}).click();await page.locator('#app').waitFor({state:'visible'});
  assert.equal(await page.locator('#newUser').isDisabled(),true);assert.equal(await page.locator('#newBranch').isDisabled(),true);
  await page.locator('#newClient').click();await page.locator('#editor [name=legal_name]').fill('Primeiro cliente');await page.locator('#editor [name=expires_at]').fill('2030-01-01T12:00');await page.locator('#editor button.primary').click();await page.locator('#editor').waitFor({state:'hidden'});
  await page.waitForFunction(()=>!document.querySelector('#newUser').disabled);assert.equal(created,true);assert.equal(await page.locator('#newUser').isEnabled(),true);assert.equal(await page.locator('#clientSelect').inputValue(),'new-client');passed++;
@@ -80,7 +93,7 @@ for(const role of ['master','client_admin']){
  await page.goto('http://127.0.0.1:8765');
  await page.locator('[name=login]').fill('master.test');
  await page.locator('[name=password]').fill('ReadonlyTest123');
- await page.getByRole('button',{name:'Entrar',exact:true}).click();
+ await page.getByRole('button',{name:'Entrar no painel',exact:true}).click();
  await page.locator('#app').waitFor({state:'visible'});
  assert.equal(await page.locator('#previewBanner').isVisible(),true);
  assert.equal(await page.locator('#newUser').isDisabled(),true);
