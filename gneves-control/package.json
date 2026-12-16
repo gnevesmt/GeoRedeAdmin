@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "npm run test:unit && npm run test:db && node tests/ui.test.mjs && node tests/audit-ui.test.mjs",
-    "test:unit": "node --test tests/config.test.mjs tests/permissions.test.mjs tests/releases.test.mjs ../backend/tests/handler.test.mjs",
-    "test:db": "node --test ../backend/tests/access-audit.test.mjs ../backend/tests/access-http.test.mjs ../backend/tests/office.test.mjs ../backend/tests/access-limits.test.mjs"
+    "test": "npm run test:unit && npm run test:db && node tests/ui.test.mjs && node tests/audit-ui.test.mjs && node tests/server-ui.test.mjs",
+    "test:unit": "node --test tests/config.test.mjs tests/permissions.test.mjs tests/releases.test.mjs ../backend/tests/handler.test.mjs tests/server-panel.test.mjs",
+    "test:db": "node --test ../backend/tests/access-audit.test.mjs ../backend/tests/access-http.test.mjs ../backend/tests/office.test.mjs ../backend/tests/access-limits.test.mjs ../backend/tests/server-monitor.test.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",

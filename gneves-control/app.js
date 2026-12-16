@@ -1,3 +1,4 @@
+import {createServerPanel} from './server-panel.js';
 import {renderAudit,showUserDetails,showDeviceDetails} from './access-view.js?v=20261216-limites';
 import {installHelp} from './help.js';
 import {createReleasePanel} from './releases.js';
@@ -26,6 +27,8 @@ async function releaseRequest(action,values={},file=null,progress=()=>{}) {
 }
 const AREAS={users:'Usuários',branches:'Filiais',devices:'Dispositivos',rules:'Licença e regras',profiles:'Perfis e permissões'};
 const can=(area,edit=false)=>role==='master'||(data.permissions?.[area]?.view===true&&(!edit||data.permissions?.[area]?.edit===true));
+let serverPanel;
+async function serverRequest(){if(role!=='master'||!session)throw Error('Acesso exclusivo do Master.');if(session.expires_at*1000<Date.now()+60000)session=await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token},false);return http('/rest/v1/rpc/gneves_server_overview',{});}
 const releasePanel=createReleasePanel(releaseRequest,{readOnly:PREVIEW_MODE});
 const officePanel=createOfficePanel({getState:()=>({data,clients,org,role}),api,refresh:loadClients,open,notice,newUser:()=>userEditor(null,'office'),configureAdministratorLimit:administratorLimitEditor,readOnly:PREVIEW_MODE});
 async function loadClients(){const r=await api('clients');role=r.role;clients=r.clients;plans=r.plans;$('#roleName').textContent=role==='master'?'Master • administração central':'Administrador Desktop • filiais atribuídas';org=clients.some(c=>c.id===org)?org:clients[0]?.id;$('#clientSelect').innerHTML=clients.map(c=>`<option value="${esc(c.id)}">${esc(c.trade_name||c.legal_name)}</option>`).join('');$('#clientSelect').value=org||'';await refresh();}
@@ -133,10 +136,10 @@ document.body.addEventListener('click',async e=>{const b=e.target.closest('butto
 
 // Each product keeps its own navigation; accounts and the client license stay shared.
 function activateProduct(product){
- if(!['pontogeo','office','siger'].includes(product))return;
+ if(!['pontogeo','office','siger','server'].includes(product))return;
  if(product!=='pontogeo'&&role!=='master')return;
  const pontogeo=product==='pontogeo';
- $('#app>.license-context').hidden=product==='office';
+ $('#app>.license-context').hidden=['office','server'].includes(product);
  $$('[data-product]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.product===product)));
  const activeTab=$$('[data-tab]').find(button=>button.getAttribute('aria-selected')==='true')?.dataset.tab||'users';
  const top=$('#app > .top'),metrics=$('#app > .metrics'),nav=$('#app > nav');
@@ -146,6 +149,8 @@ function activateProduct(product){
  $$('#app > [data-panel]').forEach(section=>section.hidden=!pontogeo||section.dataset.panel!==activeTab);
  $('#officeModule').hidden=product!=='office';
  $('#sigerModule').hidden=product!=='siger';
+ $('#serverModule').hidden=product!=='server';
+ if(product==='server'){serverPanel??=createServerPanel(serverRequest);serverPanel.load();}
 }
 $$('[data-product]').forEach(button=>button.addEventListener('click',()=>activateProduct(button.dataset.product)));
 
@@ -153,12 +158,12 @@ $$('[data-product]').forEach(button=>button.addEventListener('click',()=>activat
 function lockPreviewControls(){
  if(!PREVIEW_MODE)return;
  const banner=document.querySelector('#previewBanner');if(banner)banner.hidden=false;
- document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!b.hasAttribute('data-office-tab')&&!b.hasAttribute('data-office-refresh')&&!['refresh','refreshReleases','clearUserFilters'].includes(b.id)&&!b.dataset.viewUser&&!b.dataset.viewDevice){b.disabled=true;b.dataset.unavailable='Ambiente de homologação somente para consulta.';}});
- document.querySelectorAll('#app input:not([type=hidden]):not([type=search]),#app textarea').forEach(x=>x.disabled=true);
+ document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!b.hasAttribute('data-office-tab')&&!b.hasAttribute('data-office-refresh')&&!['refresh','refreshReleases','clearUserFilters','refreshServer'].includes(b.id)&&!b.dataset.viewUser&&!b.dataset.viewDevice){b.disabled=true;b.dataset.unavailable='Ambiente de homologação somente para consulta.';}});
+ document.querySelectorAll('#app input:not([type=hidden]):not([type=search]):not(#serverEstimateGb),#app textarea').forEach(x=>x.disabled=true);
 }
 if(PREVIEW_MODE){
  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!b.closest('#app'))return;
- if(b.hasAttribute('data-tab')||b.hasAttribute('data-product')||b.hasAttribute('data-office-tab')||b.hasAttribute('data-office-refresh')||['refresh','refreshReleases','clearUserFilters'].includes(b.id)||b.dataset.viewUser||b.dataset.viewDevice)return;
+ if(b.hasAttribute('data-tab')||b.hasAttribute('data-product')||b.hasAttribute('data-office-tab')||b.hasAttribute('data-office-refresh')||['refresh','refreshReleases','clearUserFilters','refreshServer'].includes(b.id)||b.dataset.viewUser||b.dataset.viewDevice)return;
  e.preventDefault();e.stopImmediatePropagation();notice('Ambiente de testes somente para consulta. Nenhuma alteração será efetuada.');},true);
  document.querySelector('#releaseFile')?.addEventListener('click',e=>e.preventDefault(),true);
 }
