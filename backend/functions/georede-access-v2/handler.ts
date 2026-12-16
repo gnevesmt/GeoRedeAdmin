@@ -97,7 +97,7 @@ export function accessHandler(admin: any, allowedOrigins: string[], options: {re
     try{verified=await verifyInstaller(body.download_url);}catch(e:any){return reply({error:e.message||'Não foi possível validar o link do instalador.'},400);}
     return reply(await call('save_office_release',{release_id:body.release_id,version:body.version,channel:body.channel,notes:body.notes,...verified}));
    }
-   const actions=new Set(['dashboard','office_catalog','set_desktop_access','office_approve_device','office_revoke_device','create_client','save_branch','set_rules','set_admin_branches','enable_client','set_client_active','save_user','approve_device','revoke_device','save_permission_profile','set_user_state']);
+   const actions=new Set(['dashboard','office_catalog','set_desktop_access','office_approve_device','office_revoke_device','set_access_limits','create_client','save_branch','set_rules','set_admin_branches','enable_client','set_client_active','save_user','approve_device','revoke_device','save_permission_profile','set_user_state']);
    if(!actions.has(body.action))return reply({error:'Ação inválida.'},400);
    return reply(await call(body.action,body));
   }catch(e: any){

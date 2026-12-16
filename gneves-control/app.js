@@ -1,7 +1,7 @@
-import {renderAudit,showUserDetails,showDeviceDetails} from './access-view.js';
+import {renderAudit,showUserDetails,showDeviceDetails} from './access-view.js?v=20261216-limites';
 import {installHelp} from './help.js';
 import {createReleasePanel} from './releases.js';
-import {createOfficePanel} from './office.js';
+import {createOfficePanel} from './office.js?v=20261216-limites';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Nome interno de configuração e endpoints mantidos para compatibilidade com o backend existente. 
@@ -27,7 +27,7 @@ async function releaseRequest(action,values={},file=null,progress=()=>{}) {
 const AREAS={users:'Usuários',branches:'Filiais',devices:'Dispositivos',rules:'Licença e regras',profiles:'Perfis e permissões'};
 const can=(area,edit=false)=>role==='master'||(data.permissions?.[area]?.view===true&&(!edit||data.permissions?.[area]?.edit===true));
 const releasePanel=createReleasePanel(releaseRequest,{readOnly:PREVIEW_MODE});
-const officePanel=createOfficePanel({getState:()=>({data,clients,org,role}),api,refresh:loadClients,open,notice,newUser:()=>userEditor(null,'office'),readOnly:PREVIEW_MODE});
+const officePanel=createOfficePanel({getState:()=>({data,clients,org,role}),api,refresh:loadClients,open,notice,newUser:()=>userEditor(null,'office'),configureAdministratorLimit:administratorLimitEditor,readOnly:PREVIEW_MODE});
 async function loadClients(){const r=await api('clients');role=r.role;clients=r.clients;plans=r.plans;$('#roleName').textContent=role==='master'?'Master • administração central':'Administrador Desktop • filiais atribuídas';org=clients.some(c=>c.id===org)?org:clients[0]?.id;$('#clientSelect').innerHTML=clients.map(c=>`<option value="${esc(c.id)}">${esc(c.trade_name||c.legal_name)}</option>`).join('');$('#clientSelect').value=org||'';await refresh();}
 async function refresh(){data=org?await api('dashboard'):{};render();$('#newUser').disabled=!org;$('#newBranch').disabled=!org;$('#rulesForm button.primary').disabled=!org;$$('[data-master]').forEach(e=>e.hidden=role!=='master');releasePanel.setAccess(role==='master');applyPermissions();officePanel.render();activateProduct($$('[data-product]').find(b=>b.getAttribute('aria-selected')==='true')?.dataset.product||'pontogeo');lockPreviewControls();}
 function render(){
@@ -48,7 +48,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-toggle-pas
 $('#loginForm').addEventListener('reset',()=>hidePasswords($('#loginForm')));
 $('#editor').addEventListener('close',()=>{hidePasswords($('#editorForm'));$('#editorForm').reset();});
 const branchSelect=value=>`<label>Filial<select name="branch_id" required>${(data.branches||[]).filter(b=>b.active).map(b=>`<option value="${esc(b.id)}" ${b.id===value?'selected':''}>${esc(b.name)} (${b.used}/${b.mobile_limit})</option>`).join('')}</select></label>`;
-function open(title,fields,save,submitLabel='Salvar'){$('#editorForm button[type=submit]').textContent=submitLabel;$('#editorTitle').textContent=title;$('#editorFields').innerHTML=fields;$('#editorError').textContent='';editing=save;$('#editor').showModal();}
+function open(title,fields,save,submitLabel='Salvar'){$('#editorForm').oninput=null;$('#editorForm button[type=submit]').textContent=submitLabel;$('#editorTitle').textContent=title;$('#editorFields').innerHTML=fields;$('#editorError').textContent='';editing=save;$('#editor').showModal();}
 function userEditor(u,platform='mobile'){
  const requestId=crypto.randomUUID();
  const profileOptions=(data.permission_profiles||[]).filter(p=>p.active);
@@ -64,11 +64,27 @@ function userEditor(u,platform='mobile'){
   await api(u?'save_user':'create_user',values);
  });
  const form=$('#editorForm'),roleField=form.elements.member_role;
- const updateBranch=()=>{const needsBranch=form.elements.mobile_allowed.checked||!roleField||roleField.value==='member';const field=form.elements.branch_id;field.disabled=!needsBranch;field.required=needsBranch;field.parentElement.hidden=!needsBranch;};
+ const updateBranch=()=>{const needsBranch=true;const field=form.elements.branch_id;field.disabled=!needsBranch;field.required=needsBranch;field.parentElement.hidden=!needsBranch;};
  form.elements.mobile_allowed.onchange=updateBranch;
  if(roleField)roleField.onchange=()=>{if(!u&&form.elements.permission_profile_id){const name=roleField.value==='member'?'Operador':'Administrador';const profile=profileOptions.find(p=>p.name===name);if(profile)form.elements.permission_profile_id.value=profile.id;}updateBranch();};
  updateBranch();
 }
+function administratorLimitEditor(){accessLimitEditor('administrators');}
+function accessLimitEditor(product='administrators'){
+ if(role!=='master'||!org)return;
+ const limits=data.access_limits||{},admin=product==='administrators',branches=limits.branches||[],total=admin?limits.administrator_limit:limits.mobile_limit;
+ const used=admin?(limits.administrator_registered??0)+(limits.administrator_reserved??0):limits.mobile_used??0;
+ open(admin?'Limites de administradores':'Limites de operadores do App',`<p>Cliente: <b>${esc(clients.find(c=>c.id===org)?.trade_name||clients.find(c=>c.id===org)?.legal_name)}</b></p>`+input('Limite total do cliente','total_limit',total??'','number','required min="0" max="10000" step="1"')+`<p class="small">${used} vagas ocupadas ou reservadas no cliente.${admin?' Contas administrativas inativas também contam; o Master fica fora.':limits.mobile_inherited_limit!=null?' Teto vigente da licença Mobile: '+esc(limits.mobile_inherited_limit)+'.':''}</p><div class="scroll limit-allocation"><table><thead><tr><th>Filial</th><th>Ocupadas / reservadas</th><th>Limite da filial</th></tr></thead><tbody>`+branches.map(b=>`<tr><td>${esc(b.name)}${b.active?'':' (inativa)'}</td><td>${esc(admin?b.administrator_used:b.mobile_used)}</td><td><input aria-label="Limite ${esc(b.name)}" name="branch_${esc(b.branch_id)}" type="number" min="0" max="10000" step="1" required value="${esc(admin?(b.administrator_limit??b.administrator_used):b.mobile_limit)}"></td></tr>`).join('')+`</tbody></table></div><p id="limitAllocationNote" class="small" aria-live="polite"></p>`+(admin&&limits.administrator_unassigned?`<p class="small">${esc(limits.administrator_unassigned)} conta(s) administrativa(s) antiga(s) sem filial. Continuam no total do cliente; atribua a filial em Editar usuário.</p>`:'')+'<p class="small">A soma dos limites das filiais, inclusive inativas, não pode ultrapassar o total do cliente. Cada limite deve comportar os usuários e reservas atuais. Novos administradores devem ter filial. Cada conta é contada na sua filial de cadastro. Permissões para administrar outras filiais não duplicam a conta. A distribuição não altera senhas ou encerra acessos existentes.</p>',fd=>{
+  const totalLimit=Number(fd.get('total_limit')),branchLimits=branches.map(b=>({branch_id:b.branch_id,limit:Number(fd.get('branch_'+b.branch_id))}));
+  if(branchLimits.reduce((n,b)=>n+b.limit,0)>totalLimit)throw Error('A soma dos limites das filiais não pode ultrapassar o limite total do cliente.');
+  return api('set_access_limits',{product,total_limit:totalLimit,branch_limits:branchLimits});
+ },'Salvar limites');
+ const form=$('#editorForm'),allocation=()=>{$('#editorError').textContent='';const sum=branches.reduce((n,b)=>n+Number(form.elements['branch_'+b.branch_id].value||0),0),total=Number(form.elements.total_limit.value||0);$('#limitAllocationNote').textContent=`Distribuído nas filiais: ${sum} / Total do cliente: ${total} · Saldo para distribuir: ${total-sum}`;$('#limitAllocationNote').className=sum>total?'danger':'small';};
+ form.oninput=allocation;allocation();
+}
+$('#configureAdministratorLimit').onclick=administratorLimitEditor;
+$('#configureMobileLimits').onclick=()=>accessLimitEditor('mobile');
+$('#configureMobileBranchLimits').onclick=()=>accessLimitEditor('mobile');
 function profileEditor(profile){
  open(profile?'Editar perfil de permissões':'Cadastrar perfil de permissões',input('Nome do perfil','name',profile?.name,'text','required maxlength="80"')+input('Nível do perfil','level',profile?.level??1,'number','required min="1" max="99"')+'<p class="small">O nível identifica a função na organização. As permissões abaixo determinam o acesso efetivo. Filiais, licenças e configuração de perfis têm edição exclusiva do Master.</p><div class="scroll"><table><thead><tr><th>Área do painel</th><th>Acessar</th><th>Editar</th></tr></thead><tbody>'+Object.entries(AREAS).map(([key,label])=>`<tr><td>${label}</td><td><label class="check"><input type="checkbox" name="${key}_view" aria-label="Acessar ${label}" ${profile?.permissions?.[key]?.view?'checked':''}></label></td><td><label class="check"><input type="checkbox" name="${key}_edit" aria-label="Editar ${label}" ${profile?.permissions?.[key]?.edit?'checked':''} ${['branches','rules','profiles'].includes(key)?'disabled title="Exclusivo do Master"':''}></label></td></tr>`).join('')+'</tbody></table></div>',fd=>{
   const permissions=Object.fromEntries(Object.keys(AREAS).map(key=>[key,{view:fd.has(key+'_view'),edit:fd.has(key+'_edit')}]));
@@ -79,7 +95,7 @@ function profileEditor(profile){
 function applyPermissions(){
  $('#profileRows').innerHTML=(data.permission_profiles||[]).map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${p.level}</td><td>${Object.entries(AREAS).filter(([k])=>p.permissions?.[k]?.view).map(([k,label])=>`${label}: ${p.permissions[k].edit?'consulta e edição':'consulta'}`).join(' · ')||'Sem acesso ao painel'}</td><td>${role==='master'?`<button data-edit-profile="${esc(p.id)}">Editar perfil</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4">Nenhum perfil disponível.</td></tr>';
  $$('[data-tab]').forEach(b=>{if(['sessions','deletions'].includes(b.dataset.tab))b.hidden=role!=='master';else if(b.dataset.tab!=='updates')b.hidden=!can(b.dataset.tab);});
- $('#newUser').disabled=!org||!can('users',true);$('#newUser').dataset.unavailable=!org?'Selecione ou cadastre um cliente antes de criar usuários.':!can('users',true)?'Seu perfil não permite cadastrar usuários.':'';$('#newProfile').hidden=role!=='master';
+ $('#newUser').disabled=!org||!can('users',true);$('#newUser').dataset.unavailable=!org?'Selecione ou cadastre um cliente antes de criar usuários.':!can('users',true)?'Seu perfil não permite cadastrar usuários.':'';$('#newProfile').hidden=role!=='master';$('#configureAdministratorLimit').hidden=role!=='master';$('#configureAdministratorLimit').disabled=!org;for(const id of ['configureMobileLimits','configureMobileBranchLimits']){$('#'+id).hidden=role!=='master';$('#'+id).disabled=!org;}
  $$('[data-edit-user],[data-password],[data-state-user],[data-delete-user]').forEach(b=>b.hidden=!can('users',true));
  $$('[data-approve],[data-revoke]').forEach(b=>b.hidden=!can('devices',true));
  const current=$$('[data-tab]').find(b=>b.getAttribute('aria-selected')==='true'&&!b.hidden)||$$('[data-tab]').find(b=>!b.hidden);
