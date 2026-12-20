@@ -98,6 +98,28 @@ Não alterar limites, credenciais ou conexões existentes para adequar a tela. N
 
 - **Office 1.27.124:** o adaptador `BranchAdminService` já possui `clients`, `dashboard`, `create_user`, `save_user`, autorização/revogação e redefinição. O serviço padrão `ClientAdminService` continua no endpoint aposentado; conferir o lançador realmente usado antes de mudar qualquer fluxo. Adicionar seleção explícita de Operador/Administrador, persistência de `request_id`, suporte às três ações de conta e leitura dos novos detalhes. Manter a identidade da sessão oficial e selecionar a filial conforme o servidor. A origem Office depende do canal validado mencionado acima.
 - **App:** continuar usando a sessão/lease já suportadas pelo build; não adicionar administração a perfis que não a possuem. Validar bloqueio online e validade offline, manter o mesmo `user_id` e não reconstruir contas removidas. Sem dados suficientes, mostrar última atividade e presença não confirmada. Há código v2 inspecionado na 1.9.151, mas builds e aparelhos em uso ainda precisam de validação.
-- **Sessões por equipamento/presença:** o backend atual não registra essa associação. A integração futura precisa definir um sinal autenticado associado à sessão e ao dispositivo autorizado, com expiração e encerramento verificáveis, sem aceitar identificadores de terceiros. Nenhum endpoint fictício de heartbeat foi apresentado como implementado.
+- **Sessões por equipamento e presença.** A lista geral preserva os acessos das versões anteriores. O painel adicional considera apenas os vínculos verificados no piloto a seguir.
 
-Ordem: homologar Control e serviço compatíveis primeiro; coordenar depois os clientes, mantendo versões antigas válidas. Nenhuma mudança foi feita nos repositórios Office/App nesta tarefa.
+## Extensão de presença v1 em piloto restrito
+
+O servidor admite uma instalação móvel e uma de desktop cadastradas em lista privada. Confere o cliente, a conta, a filial aplicável, a geração da autorização, a data de ativação e o dispositivo a cada sinal. Uma troca ou nova autorização do equipamento exige nova seleção. A lista pública do código não contém dados das instalações.
+
+| Serviço autenticado | Operações |
+| --- | --- |
+| `POST /functions/v1/georede-access-presence` | `challenge`, `bind_session`, `heartbeat`, `offline`, `report_activity`, `report_offline_events`, `close_session` |
+| `POST /functions/v1/georede-access-session-admin` | Apenas Master nas origens do Control. Aceita `list_sessions`, `session_history`, `approve_session_key` e `reject_session_key` com cliente explícito |
+
+1. O cliente usa a sessão autenticada vigente e gera uma chave P-256 local. O servidor emite um desafio de uso único e verifica a prova assinada. A chave privada permanece no equipamento.
+2. Antes de aprovar, o Master confere a conta, o equipamento e os 64 caracteres da impressão digital SHA-256 exibida localmente. A aprovação vale apenas para o piloto. O próximo vínculo assinado associa a sessão à instalação.
+3. O servidor registra a hora da comunicação e preserva a hora original de cada atividade aceita. Uma repetição do mesmo evento não soma atividade. O monitor envia metadados de eventos sem coordenadas, fotos ou conteúdo de projetos.
+4. A saída encerra o vínculo de presença e o cliente solicita separadamente a saída da sessão de autenticação. O painel do piloto não encerra sessões remotamente. A licença offline mantém suas próprias regras.
+
+| Indicador | Interpretação |
+| --- | --- |
+| Online | Sessão válida e sinal recebido há menos de 180 segundos, sem aviso de modo offline |
+| Offline informado | O servidor recebeu o aviso do aplicativo. A validade da licença offline depende do mecanismo existente |
+| Sem comunicação | Passaram pelo menos 180 segundos sem sinal e sem aviso. O aplicativo pode estar suspenso ou sem rede |
+| Expirada | Prazo de sessão vencido conforme a autenticação. A ausência de sinal por si só mantém a validade independente |
+| Última atividade | Horário do último evento de uso conhecido. Sinais periódicos atualizam somente a comunicação |
+
+O histórico exibe até 200 eventos recebidos nos últimos 90 dias. A desativação da seleção privada suspende os sinais sem alterar as licenças. Uma falha nessa extensão deve preservar o login, a operação local e a sincronização existente.

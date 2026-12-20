@@ -1,20 +1,49 @@
 import {createServerPanel} from './server-panel.js';
 import {renderAudit,showUserDetails,showDeviceDetails} from './access-view.js?v=20261216-limites';
-import {installHelp} from './help.js';
+import {installHelp} from './help.js?v=20261220';
 import {createReleasePanel} from './releases.js';
-import {createOfficePanel} from './office.js?v=20261216-limites';
+import {createOfficePanel} from './office.js?v=20261220';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Nome interno de configuração e endpoints mantidos para compatibilidade com o backend existente. 
 const cfg=window.GEOREDE_CONFIG||{};const PREVIEW_MODE=cfg.readOnlyPreview===true;let session,role,clients=[],plans=[],data={},org,editing;
 function notice(message,bad=false){$('#notice').hidden=false;$('#notice').textContent=message;$('#notice').className=bad?'danger':'';}
 function configured(){if(!cfg.supabaseUrl||!cfg.publishableKey)throw Error('Configure o projeto Supabase antes de entrar.');const url=new URL(cfg.supabaseUrl);if(url.protocol!=='https:'||url.username||url.password||url.port||!['','/'].includes(url.pathname)||url.search||url.hash)throw Error('Informe a URL HTTPS pública do projeto, sem credenciais ou caminhos.');}
-async function http(path,body,withAuth=true){configured();const r=await fetch(cfg.supabaseUrl.replace(/\/$/,'')+path,{method:'POST',headers:{'content-type':'application/json',apikey:cfg.publishableKey,...(withAuth?{authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify(body)});const j=await r.json();if(!r.ok||j.error)throw Error(j.error||j.message||'Operação não concluída.');return j;}
-async function api(action,values={}){if(PREVIEW_MODE&&!['clients','dashboard'].includes(action))throw Error('Homologação em modo consulta: alterações administrativas estão bloqueadas.');if(session.expires_at*1000<Date.now()+60000)session=await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token},false);return http('/functions/v1/georede-access-v2',{action,organization_id:org,...values});}
+async function http(path,body,withAuth=true,signal){configured();const r=await fetch(cfg.supabaseUrl.replace(/\/$/,'')+path,{method:'POST',headers:{'content-type':'application/json',apikey:cfg.publishableKey,...(withAuth?{authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify(body),signal});const j=await r.json();if(!r.ok||j.error)throw Object.assign(Error(j.error||j.message||'Operação não concluída.'),{status:r.status});return j;}
+// A simultaneous snapshot and a manual action must share one refresh token exchange.
+let renewing;
+async function ensureSession(){
+ if(!session)throw Error('Entre novamente no painel.');
+ if(session.expires_at*1000<Date.now()+60000){
+  const current=session;
+  renewing??=http('/auth/v1/token?grant_type=refresh_token',{refresh_token:current.refresh_token},false)
+    .then(next=>{if(session===current)session=next;}).finally(()=>{renewing=null;});
+  await renewing;
+ }
+ if(!session)throw Error('Entre novamente no painel.');
+}
+async function api(action,values={}){
+ if(PREVIEW_MODE&&!['clients','dashboard'].includes(action))throw Error('Homologação em modo consulta: alterações administrativas estão bloqueadas.');
+ await ensureSession();
+ return http('/functions/v1/georede-access-v2',{action,organization_id:org,...values});
+}
+// Only this adapter can reach the pilot. The legacy admin handler is not its fallback.
+const presenceEnabled=cfg.sessionPresence===true;
+async function sessionApi(action,values){
+ const read=['list_sessions','session_history'].includes(action);
+ const scope=values.organization_id;
+ const allowed=()=>presenceEnabled && role==='master' && scope && org===scope && loadedOrg===scope;
+ if(!allowed() || (!read && (PREVIEW_MODE || !['approve_session_key','reject_session_key'].includes(action))))
+  throw Object.assign(Error('Operação de presença indisponível.'),{status:403});
+ await ensureSession();
+ if(!allowed())throw Object.assign(Error('O cliente selecionado mudou.'),{status:403});
+ const {session_id,key_id,fingerprint}=values;
+ return http('/functions/v1/georede-access-session-admin',{action,organization_id:scope,session_id,key_id,fingerprint},true,AbortSignal.timeout(12000));
+}
 async function releaseRequest(action,values={},file=null,progress=()=>{}) {
  if(PREVIEW_MODE&&action!=='list')throw Error('Homologação em modo consulta: publicação de APKs bloqueada.');
  if(!session)throw Error('Entre novamente com o login Master.');
- if(session.expires_at*1000<Date.now()+60000)session=await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token},false);
+ await ensureSession();
  return new Promise((resolve,reject)=>{
   const xhr=new XMLHttpRequest();xhr.open('POST',cfg.supabaseUrl.replace(/\/$/,'')+'/functions/v1/pontogeo-release-admin'+(file?'?action=analyze':''));
   xhr.setRequestHeader('apikey',cfg.publishableKey);xhr.setRequestHeader('authorization','Bearer '+session.access_token);
@@ -27,12 +56,54 @@ async function releaseRequest(action,values={},file=null,progress=()=>{}) {
 }
 const AREAS={users:'Usuários',branches:'Filiais',devices:'Dispositivos',rules:'Licença e regras',profiles:'Perfis e permissões'};
 const can=(area,edit=false)=>role==='master'||(data.permissions?.[area]?.view===true&&(!edit||data.permissions?.[area]?.edit===true));
-let serverPanel;
-async function serverRequest(){if(role!=='master'||!session)throw Error('Acesso exclusivo do Master.');if(session.expires_at*1000<Date.now()+60000)session=await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token},false);return http('/rest/v1/rpc/gneves_server_overview',{});}
+let serverPanel, sessionPanel, loadedOrg, dashboardVersion=0, presenceGeneration=0;
+let filterOffice=false;
+function showAllAccess(show){
+ $('#sessionLegacy').hidden=!show;
+ const toggle=$('#allAccess');
+ if(toggle){
+  toggle.setAttribute('aria-expanded',String(show));
+  toggle.textContent=show?'Ocultar lista geral de acessos':'Mostrar lista geral de acessos';
+ }
+}
+$('#allAccess')?.addEventListener('click',()=>showAllAccess($('#sessionLegacy').hidden));
+async function updateSessions(){
+ const generation=++presenceGeneration;
+ if(!presenceEnabled)return;
+ const active=()=>generation===presenceGeneration && !$('[data-panel=sessions]').hidden && role==='master' && org && loadedOrg===org;
+ if(!active()){sessionPanel?.suspend();filterOffice=false;return;}
+ try{
+  if(!sessionPanel){
+   // A missing optional asset must never break login or another product.
+   const {createSessionPanel}=await import('./session-panel.js?v=20261220');
+   if(!active())return;
+   sessionPanel=createSessionPanel({api:sessionApi,notice,readOnly:PREVIEW_MODE,
+     getState:()=>({role,org:loadedOrg===org?org:null,data,clients})});
+  }
+  showAllAccess(false);
+  $('#sessionPilot').hidden=false;
+  sessionPanel.activate();
+  if(filterOffice)sessionPanel.office();
+ }catch{
+  sessionPanel?.suspend();
+  showAllAccess(true);
+  $('#sessionPilot').hidden=true;
+  notice('Presença indisponível. A consulta original continua disponível.',true);
+ }finally{if(generation===presenceGeneration)filterOffice=false;}
+}
+async function serverRequest(){if(role!=='master'||!session)throw Error('Acesso exclusivo do Master.');await ensureSession();return http('/rest/v1/rpc/gneves_server_overview',{});}
 const releasePanel=createReleasePanel(releaseRequest,{readOnly:PREVIEW_MODE});
 const officePanel=createOfficePanel({getState:()=>({data,clients,org,role}),api,refresh:loadClients,open,notice,newUser:()=>userEditor(null,'office'),configureAdministratorLimit:administratorLimitEditor,readOnly:PREVIEW_MODE});
 async function loadClients(){const r=await api('clients');role=r.role;clients=r.clients;plans=r.plans;$('#roleName').textContent=role==='master'?'Master • administração central':'Administrador Desktop • filiais atribuídas';org=clients.some(c=>c.id===org)?org:clients[0]?.id;$('#clientSelect').innerHTML=clients.map(c=>`<option value="${esc(c.id)}">${esc(c.trade_name||c.legal_name)}</option>`).join('');$('#clientSelect').value=org||'';await refresh();}
-async function refresh(){data=org?await api('dashboard'):{};render();$('#newUser').disabled=!org;$('#newBranch').disabled=!org;$('#rulesForm button.primary').disabled=!org;$$('[data-master]').forEach(e=>e.hidden=role!=='master');releasePanel.setAccess(role==='master');applyPermissions();officePanel.render();activateProduct($$('[data-product]').find(b=>b.getAttribute('aria-selected')==='true')?.dataset.product||'pontogeo');lockPreviewControls();}
+async function refresh(){
+ const version=++dashboardVersion, requested=org;
+ if(loadedOrg!==requested){
+  ++presenceGeneration;sessionPanel?.suspend();
+  $('#sessionRows').replaceChildren();
+ }
+ const next=requested?await api('dashboard'):{};
+ if(version!==dashboardVersion||requested!==org)return;
+ data=next;loadedOrg=requested;render();$('#newUser').disabled=!org;$('#newBranch').disabled=!org;$('#rulesForm button.primary').disabled=!org;$$('[data-master]').forEach(e=>e.hidden=role!=='master');releasePanel.setAccess(role==='master');applyPermissions();officePanel.render();activateProduct($$('[data-product]').find(b=>b.getAttribute('aria-selected')==='true')?.dataset.product||'pontogeo');lockPreviewControls();}
 function render(){
  const branches=data.branches||[],users=data.users||[],rules=data.rules||{};
  $('#branchCount').textContent=branches.length;$('#seatCount').textContent=branches.reduce((n,b)=>n+b.used,0)+' / '+branches.reduce((n,b)=>n+b.mobile_limit,0);$('#expiryContext').textContent=data.license?.current_period_end?new Date(data.license.current_period_end).toLocaleDateString('pt-BR'):'—';$('#offlineContext').textContent=(rules.offline_hours??72)+' horas';
@@ -108,10 +179,10 @@ function applyPermissions(){
 }
 $('#newProfile').onclick=()=>profileEditor();
 $('#loginForm').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button[type="submit"]');button.disabled=true;try{session=await http('/functions/v1/georede-access-login',Object.fromEntries(new FormData(e.target)),false);e.target.reset();await loadClients();document.body.classList.add('authenticated');$('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=false;$('#notice').hidden=true;}catch(e){session=null;notice(e.message,true);}finally{hidePasswords(e.target);button.disabled=false;}};
-$('#logout').onclick=async()=>{try{await http('/auth/v1/logout',{});}catch{}session=null;location.reload();};
+$('#logout').onclick=async()=>{++presenceGeneration;sessionPanel?.suspend();try{await http('/auth/v1/logout?scope=local',{});}catch{}session=null;location.reload();};
 $('#clientSelect').onchange=async e=>{org=e.target.value;try{await refresh();}catch(e){notice(e.message,true);}};
 $('#refresh').onclick=async()=>{try{await loadClients();notice('Informações atualizadas.');}catch(e){notice(e.message,true);}};
-$$('[data-tab]').forEach(b=>b.onclick=()=>{$$('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===b));$$('[data-panel]').forEach(x=>x.hidden=x.dataset.panel!==b.dataset.tab);$('#app>.top').hidden=b.dataset.tab==='updates';$('.metrics').hidden=b.dataset.tab==='updates';if(b.dataset.tab==='updates')releasePanel.load();});
+$$('[data-tab]').forEach(b=>b.onclick=()=>{$$('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===b));$$('[data-panel]').forEach(x=>x.hidden=x.dataset.panel!==b.dataset.tab);$('#app>.top').hidden=b.dataset.tab==='updates';$('.metrics').hidden=b.dataset.tab==='updates';if(b.dataset.tab==='updates')releasePanel.load();updateSessions();});
 $('#newUser').onclick=()=>userEditor();$('#cancel').onclick=()=>$('#editor').close();
 $('#editorForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type="submit"]');b.disabled=true;try{await editing(new FormData(e.target));$('#editor').close();e.target.reset();await loadClients();notice('Alteração salva com sucesso.');}catch(e){$('#editorError').textContent=e.message.includes('Login já cadastrado')?'Login já cadastrado. Cancele e use Editar no usuário existente para autorizar Mobile e Desktop.':e.message;}finally{b.disabled=false;}};
 $('#newBranch').onclick=()=>branchEditor();
@@ -119,7 +190,7 @@ function branchEditor(b){open(b?'Editar filial':'Cadastrar filial',input('Nome d
 $('#newClient').onclick=()=>open('Cadastrar cliente',input('Razão social','legal_name','','text','required')+input('Nome fantasia','trade_name')+input('Documento','document')+`<label>Plano<select name="plan_id">${plans.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>`+input('Vencimento','expires_at','','datetime-local','required'),fd=>{const v=Object.fromEntries(fd);v.expires_at=new Date(v.expires_at).toISOString();return api('create_client',v);});
 $('#rulesForm').onsubmit=async e=>{e.preventDefault();try{const v=Object.fromEntries(new FormData(e.target));v.expires_at=new Date(v.expires_at).toISOString();await api('set_rules',v);await refresh();notice('Regras atualizadas.');}catch(e){notice(e.message,true);}};
 $('#enable').onclick=async()=>{try{await api('enable_client');await refresh();}catch(e){notice(e.message,true);}};
-document.body.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.closest('#updatesPanel')||b.closest('#publishConfirm'))return;if(b.closest('#officeModule')&&!b.dataset.viewUser&&!b.dataset.viewDevice)return;try{
+document.body.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.closest('#sessionDetails')||b.closest('#updatesPanel')||b.closest('#publishConfirm'))return;if(b.closest('#officeModule')&&!b.dataset.viewUser&&!b.dataset.viewDevice)return;try{
  if(b.dataset.editProfile)profileEditor(data.permission_profiles.find(p=>p.id===b.dataset.editProfile));
  else if(b.dataset.viewUser)showUserDetails(document,data,b.dataset.viewUser);
  else if(b.dataset.viewDevice)showDeviceDetails(document,data,b.dataset.viewDevice);
@@ -150,6 +221,7 @@ function activateProduct(product){
  $('#officeModule').hidden=product!=='office';
  $('#sigerModule').hidden=product!=='siger';
  $('#serverModule').hidden=product!=='server';
+ updateSessions();
  if(product==='server'){serverPanel??=createServerPanel(serverRequest);serverPanel.load();}
 }
 $$('[data-product]').forEach(button=>button.addEventListener('click',()=>activateProduct(button.dataset.product)));
@@ -158,12 +230,12 @@ $$('[data-product]').forEach(button=>button.addEventListener('click',()=>activat
 function lockPreviewControls(){
  if(!PREVIEW_MODE)return;
  const banner=document.querySelector('#previewBanner');if(banner)banner.hidden=false;
- document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!b.hasAttribute('data-office-tab')&&!b.hasAttribute('data-office-refresh')&&!['refresh','refreshReleases','clearUserFilters','refreshServer'].includes(b.id)&&!b.dataset.viewUser&&!b.dataset.viewDevice){b.disabled=true;b.dataset.unavailable='Ambiente de homologação somente para consulta.';}});
+ document.querySelectorAll('#app button').forEach(b=>{if(!b.hasAttribute('data-read-session')&&!b.hasAttribute('data-product')&&!b.hasAttribute('data-tab')&&!b.hasAttribute('data-office-tab')&&!b.hasAttribute('data-office-refresh')&&!['refresh','refreshReleases','clearUserFilters','refreshServer'].includes(b.id)&&!b.dataset.viewUser&&!b.dataset.viewDevice){b.disabled=true;b.dataset.unavailable='Ambiente de homologação somente para consulta.';}});
  document.querySelectorAll('#app input:not([type=hidden]):not([type=search]):not(#serverEstimateGb),#app textarea').forEach(x=>x.disabled=true);
 }
 if(PREVIEW_MODE){
  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!b.closest('#app'))return;
- if(b.hasAttribute('data-tab')||b.hasAttribute('data-product')||b.hasAttribute('data-office-tab')||b.hasAttribute('data-office-refresh')||['refresh','refreshReleases','clearUserFilters','refreshServer'].includes(b.id)||b.dataset.viewUser||b.dataset.viewDevice)return;
+ if(b.hasAttribute('data-read-session')||b.hasAttribute('data-tab')||b.hasAttribute('data-product')||b.hasAttribute('data-office-tab')||b.hasAttribute('data-office-refresh')||['refresh','refreshReleases','clearUserFilters','refreshServer'].includes(b.id)||b.dataset.viewUser||b.dataset.viewDevice)return;
  e.preventDefault();e.stopImmediatePropagation();notice('Ambiente de testes somente para consulta. Nenhuma alteração será efetuada.');},true);
  document.querySelector('#releaseFile')?.addEventListener('click',e=>e.preventDefault(),true);
 }
@@ -173,4 +245,14 @@ for(const id of ['userSearch','profileFilter','statusFilter','originFilter','bra
 }
 $('#clearUserFilters').onclick=()=>{for(const id of ['userSearch','profileFilter','statusFilter','originFilter','branchFilter'])document.getElementById(id).value='';renderAudit(document,data,role,can('users',true));applyPermissions();lockPreviewControls();};
 $('#closeDetails').onclick=()=>$('#details').close();
+if($('#officeSessions'))$('#officeSessions').hidden=!presenceEnabled;
+$('#officeSessions')?.addEventListener('click',()=>{
+ if(role!=='master'||!presenceEnabled)return;
+ filterOffice=true;
+ activateProduct('pontogeo');
+ if($('[data-tab=sessions]').getAttribute('aria-selected')!=='true'){
+  filterOffice=true;
+  $('[data-tab=sessions]').click();
+ }
+});
 installHelp(document);

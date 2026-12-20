@@ -30,7 +30,11 @@ export function installHelp(document,delay=2000){
  return descriptions[button.id]||(button.type==='submit'?'Envie os dados deste formulário para validação e confirmação.':'Use esta ação conforme as permissões do seu perfil.');}
  function hide(){window.clearTimeout(timer);if(active){const ids=(active.getAttribute('aria-describedby')||'').split(' ').filter(x=>x&&x!=='contextHelp');if(ids.length)active.setAttribute('aria-describedby',ids.join(' '));else active.removeAttribute('aria-describedby');}active=null;bubble.hidden=true;}
  function start(button){if(active===button)return;hide();active=button;timer=window.setTimeout(()=>{
-  if(!button.isConnected)return hide();bubble.textContent=text(button)+(button.disabled?' '+(button.dataset.unavailable||'Indisponível neste ambiente ou para o perfil atual.'):'');bubble.hidden=false;
+  if(!button.isConnected)return hide();
+  // A modal sits above the document, including fixed-position tooltips.
+  const host=button.closest('dialog[open]')||document.body;
+  if(bubble.parentElement!==host)host.append(bubble);
+  bubble.textContent=text(button)+(button.disabled?' '+(button.dataset.unavailable||'Indisponível neste ambiente ou para o perfil atual.'):'');bubble.hidden=false;
   const rect=(button.closest('[data-disabled-help]')||button).getBoundingClientRect(),box=bubble.getBoundingClientRect();
   bubble.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-box.width-8))+'px';
   bubble.style.top=(rect.bottom+8+box.height<window.innerHeight?rect.bottom+8:Math.max(8,rect.top-box.height-8))+'px';

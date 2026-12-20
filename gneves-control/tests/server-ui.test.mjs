@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {chromium} from 'playwright';
-const root=new URL('../',import.meta.url),allowed=new Set(['index.html','app.js','config.js','access.css','access-view.js','help.js','releases.js','server-panel.js','server-panel.css','office.js','assets/gneves.webp']);
+const root=new URL('../',import.meta.url),allowed=new Set(['index.html','app.js','config.js','access.css','access-view.js','help.js','releases.js','server-panel.js','server-panel.css','session-panel.js','session-panel.css','office.js','assets/gneves.webp']);
 const server=createServer((req,res)=>{const name=req.url==='/'?'index.html':req.url.split('?')[0].slice(1);if(!allowed.has(name)){res.writeHead(404);return res.end();}res.setHeader('content-type',name.endsWith('.css')?'text/css':name.endsWith('.js')?'text/javascript':'text/html');res.end(readFileSync(new URL(name,root)));});
 await new Promise(r=>server.listen(8767,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});

@@ -8,5 +8,6 @@ for(const hostname of ['painel.gnevesmt.com.br','gneves-control.pages.dev','gnev
   const window={location:{hostname}};
   vm.runInNewContext(source,{window});
   assert.equal(window.GEOREDE_CONFIG.readOnlyPreview,!['painel.gnevesmt.com.br','gneves-control.pages.dev'].includes(hostname));
+  assert.equal(window.GEOREDE_CONFIG.sessionPresence,!window.GEOREDE_CONFIG.readOnlyPreview);
  });
 }
