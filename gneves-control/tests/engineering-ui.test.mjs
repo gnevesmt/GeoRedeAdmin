@@ -112,6 +112,11 @@ function admin(state,action,payload) {
     const old = state.rules.find(r=>r.key===payload.key);
     assert.equal(payload.expected_revision,old?.revision ?? 0);
     state.rules = [{key:payload.key,revision:payload.expected_revision+1,draft:payload.document,published:null}];
+  } else if (action === 'structure') {
+    const prev = state.structures.find(s=>s.code===payload.document.code);
+    assert.equal(payload.expected_revision,prev.revision);
+    assert.deepEqual(payload.document.rows[0],{...prev.published.rows[0],quantity:0.03});
+    prev.draft=payload.document;prev.revision++;
   } else if (action === 'materials') {
     assert.ok(state.materials.every(m=>payload.materials.some(x=>x.code===m.code)));
     state.materials = payload.materials;
@@ -126,6 +131,10 @@ function admin(state,action,payload) {
     for (const r of state.rules) if (r.draft) {
       changes.push({kind:'rule',name:r.draft.name,key:r.key});
       r.published = r.draft; r.draft = null; r.revision++;
+    }
+    for(const r of state.structures) if(r.draft) {
+      changes.push({kind:'structure',name:r.code});
+      r.published=r.draft;r.draft=null;r.revision++;
     }
     if (state.dirty) changes.push({kind:'catalog',name:'Materiais e categorias'});
     const targets = payload.targets || [];
@@ -228,6 +237,14 @@ async function run(browser,role) {
     for (const [route,code] of [['mt','U1'],['bt','B1']]) {
       await go(route);
       await shown(content,code);
+      if(route==='mt'){
+        await content.getByRole('button',{name:'Abrir ficha'}).click();
+        await byId('l0').fill('0,03');
+        await action('saveS').click();
+        await closed();
+        assert.equal(state.structures[0].draft.rows[0].quantity,0.03);
+        assert.equal(state.structures[0].published.rows[0].quantity,1);
+      }
     }
     await go('extra');
     await content.locator('[data-do="go/legacy"]').click();
@@ -292,7 +309,7 @@ async function run(browser,role) {
     await byId('side').locator('[data-do="back"]').click();
     await page.locator('#engineeringFrame').waitFor({state:'detached'});
     assert.equal(await page.locator('body > main').evaluate(el=>el.inert),false);
-    assert.deepEqual(calls.filter(c=>c!=='dashboard'),['materials','rule','publish']);
+    assert.deepEqual(calls.filter(c=>c!=='dashboard'),['materials','structure','rule','publish']);
     assert.deepEqual(errors,[]);
   } catch(err) {
     console.error('Falha no fluxo de engenharia',role,{calls,errors});

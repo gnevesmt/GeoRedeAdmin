@@ -82,7 +82,7 @@ function donut(){
 }
 function home(){
  const nm=structs.filter(s=>s.type==='Primária').length,nb=structs.filter(s=>s.type==='BT').length
- const cards=[['Materiais',mats.length,`${cats.length} categorias`,'mats','main'],['Estruturas',nm+nb,`${nm} primárias · ${nb} BT`,'mt','blue'],['Complementos',structs.length-nm-nb,'Fichas de estruturas','legacy','purple'],['Regras de cálculo',ruleRecords.length,'Fichas cadastradas','rules','gold']]
+ const cards=[['Materiais',mats.length,`${cats.length} ${cats.length===1?'categoria':'categorias'}`,'mats','main'],['Estruturas',nm+nb,`${nm} ${nm===1?'primária':'primárias'} · ${nb} BT`,'mt','blue'],['Complementos',structs.length-nm-nb,structs.length-nm-nb===1?'Ficha de estrutura':'Fichas de estruturas','legacy','purple'],['Regras de cálculo',ruleRecords.length,ruleRecords.length===1?'Ficha cadastrada':'Fichas cadastradas','rules','gold']]
  const shortcuts=[['material','Novo material','PackagePlus','main'],['struct','Nova estrutura','UtilityPole','blue'],['go/sim','Simular ponto','Calculator','purple'],['import','Atualizar base','FileSpreadsheet','green']]
  return head('Engenharia e Materiais',act('pattern',`Padrão Energisa ${I('ChevronDown',16)}`,'UtilityPole')+act('go/pub','Revisar publicação','CloudUpload','btn primary'))+
  `<div class="cards">${cards.map(([t,n,l,p,c],j)=>act('go/'+p,`<span>${t}</span><b>${fmt(n)}</b><small>${l}</small><figure>${blueprints[j]}</figure>`,null,'metric',style(c))).join('')}</div>
