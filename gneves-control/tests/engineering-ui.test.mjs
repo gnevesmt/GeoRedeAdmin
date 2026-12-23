@@ -195,7 +195,7 @@ async function run(browser,role) {
     const byId = id => frame.locator('#'+id);
     const action = a => frame.locator(`[data-do="${a}"]`);
     const go = route => frame.locator(`#side [data-do="go/${route}"]`).click();
-    const shown = (target,text) => target.getByText(text,{exact:false}).first().waitFor({state:'visible'});
+    const shown = (target,text) => target.getByText(text,{exact:false}).filter({visible:true}).first().waitFor({state:'visible'});
     const content = byId('content');
     const closed = () => byId('popup').waitFor({state:'hidden'});
     await byId('side').locator('[data-do="go/mats"]').waitFor();
@@ -296,6 +296,7 @@ async function run(browser,role) {
     assert.deepEqual(errors,[]);
   } catch(err) {
     console.error('Falha no fluxo de engenharia',role,{calls,errors});
+    await page.screenshot({path:'review/engineering-erro.png'}).catch(()=>{});
     throw err;
   } finally { await page.close(); }
 }

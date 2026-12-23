@@ -19,7 +19,7 @@ jobs:
           cache: npm
           cache-dependency-path: gneves-control/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium --only-shell
       - run: node --test tests/engineering-*.test.cjs
       - run: node tests/engineering-ui.test.mjs
       - run: npm test
