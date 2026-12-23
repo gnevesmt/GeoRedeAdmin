@@ -1,0 +1,38 @@
+name: Engenharia - navegador e catálogo
+on:
+  push:
+    branches: [codex/control-engineering]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui-and-releases:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: gneves-control
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: gneves-control/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/engineering-*.test.cjs
+      - run: node tests/engineering-ui.test.mjs
+      - run: npm test
+      - name: Salvar capturas de homologação
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gneves-control-previas
+          if-no-files-found: ignore
+          path: |
+            gneves-control/GeoRedeAdmin-homologacao.png
+            gneves-control/GNEVES-Control-Office.png
+            gneves-control/GNEVES-Control-SIGER.png
+            gneves-control/GNEVES-Control-Homologacao-Leitura.png
+            gneves-control/review/*.png
+            gneves-control/review/test-results.json

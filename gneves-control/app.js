@@ -179,7 +179,7 @@ function applyPermissions(){
 }
 $('#newProfile').onclick=()=>profileEditor();
 $('#loginForm').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button[type="submit"]');button.disabled=true;try{session=await http('/functions/v1/georede-access-login',Object.fromEntries(new FormData(e.target)),false);e.target.reset();await loadClients();document.body.classList.add('authenticated');$('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=false;$('#notice').hidden=true;}catch(e){session=null;notice(e.message,true);}finally{hidePasswords(e.target);button.disabled=false;}};
-$('#logout').onclick=async()=>{++presenceGeneration;sessionPanel?.suspend();try{await http('/auth/v1/logout?scope=local',{});}catch{}session=null;location.reload();};
+$('#logout').onclick=async()=>{closeEngineering();++presenceGeneration;sessionPanel?.suspend();try{await http('/auth/v1/logout?scope=local',{});}catch{}session=null;location.reload();};
 $('#clientSelect').onchange=async e=>{org=e.target.value;try{await refresh();}catch(e){notice(e.message,true);}};
 $('#refresh').onclick=async()=>{try{await loadClients();notice('Informações atualizadas.');}catch(e){notice(e.message,true);}};
 $$('[data-tab]').forEach(b=>b.onclick=()=>{$$('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===b));$$('[data-panel]').forEach(x=>x.hidden=x.dataset.panel!==b.dataset.tab);$('#app>.top').hidden=b.dataset.tab==='updates';$('.metrics').hidden=b.dataset.tab==='updates';if(b.dataset.tab==='updates')releasePanel.load();updateSessions();});
@@ -206,7 +206,48 @@ document.body.addEventListener('click',async e=>{const b=e.target.closest('butto
 
 
 // Each product keeps its own navigation; accounts and the client license stay shared.
+let engineeringFrame;
+function closeEngineering(){
+ if(!engineeringFrame)return;
+ engineeringFrame.remove();engineeringFrame=null;
+ document.querySelectorAll('body > header,body > main').forEach(e=>{e.inert=false});
+}
+function launchEngineering(){
+ if(!session||role!=='master'||engineeringFrame)return;
+ const frame=document.createElement('iframe');
+ engineeringFrame=frame;
+ frame.id='engineeringFrame';frame.title='Engenharia e Materiais';
+ frame.addEventListener('load',()=>{
+   if(frame!==engineeringFrame)return;
+   const channel=frame.contentWindow;
+   const active=()=>engineeringFrame===frame&&role==='master'&&session;
+   if(!active()||typeof channel.startEngineering!=='function'){closeEngineering();notice('Reabra o Control para carregar o módulo de engenharia.',true);return;}
+   channel.startEngineering(Object.freeze({
+     readOnly:PREVIEW_MODE,
+     async call(action,values={}){
+       if(!active()||!['dashboard','materials','structure','rule','publish','distribute'].includes(action))throw Error('Acesso exclusivo do Master.');
+       if(PREVIEW_MODE&&action!=='dashboard')throw Error('Painel em modo consulta.');
+       await ensureSession();
+       if(!active())throw Error('A sessão do Master foi encerrada.');
+       const result=await http('/rest/v1/rpc/pontogeo_engineering',{p_action:action,p_payload:values},true,AbortSignal.timeout(45000));
+       if(!active()||!result?.ok)throw Error('Confira sua sessão do Control.');
+       return result;
+     },
+     navigate(product){
+       if(!active())return;
+       closeEngineering();
+       if(product==='logout')$('#logout').click();
+       else activateProduct(['office','siger','server'].includes(product)?product:'pontogeo');
+     }
+   }));
+   frame.focus();
+ },{once:true});
+ frame.src='./engineering/index.html?v=20261223-r1';
+ document.querySelectorAll('body > header,body > main').forEach(e=>{e.inert=true});
+ document.body.append(frame);
+}
 function activateProduct(product){
+ if(product==="engineering"){launchEngineering();return;}
  if(!['pontogeo','office','siger','server'].includes(product))return;
  if(product!=='pontogeo'&&role!=='master')return;
  const pontogeo=product==='pontogeo';
