@@ -12,6 +12,7 @@ const stamp=s=>s?new Date(s).toLocaleString('pt-BR',{dateStyle:'short',timeStyle
 const filteredMats=()=>mats.filter(([id,desc,u,k])=>norm(id+' '+desc).includes(norm(q.trim()))&&(!sc||sc===u)&&(!fl||fl===(k||'Sem categoria')))
 const classNameOf=p=>p==='mt'?'Primária':p==='bt'?'BT':'Complemento'
 menu.splice(6,0,['legacy','Fichas complementares','FolderOpen'])
+menu.splice(3,0,['labor','Mão de obra','HardHat'])
 function hydrate(data){
  workRev=data.revision
  actor=data.actor||'Master'
@@ -111,6 +112,7 @@ function list(){
  (s?`<div class="flex">${act('go/mt','Primárias','UtilityPole','btn sm'+(page==='mt'?' selected':''))}${act('go/bt','Baixa tensão','Layers','btn sm'+(page==='bt'?' selected':''))}${act('go/legacy','Complementos','FolderOpen','btn sm'+(page==='legacy'?' selected':''))}</div>`:'')+`<section class="panel"><div class="filters"><div class="search">${I('Search')}${inp('q',q,m?'Pesquisar código ou descrição':s?'Pesquisar estrutura':dev?'Pesquisar cliente ou dispositivo':'Pesquisar','type="search" aria-label="Pesquisar"')}</div>${filters}${act('clear','Limpar',null,'link')}</div><div id="dataset">${dataset()}</div></section>`
 }
 function dataset(){
+ if(page==='labor')return engineeringLabor.dataset()
  const match=v=>norm(v).includes(norm(q.trim())),edit=(a,t='Editar')=>icbtn(a,'Pencil',t)
  if(page==='mats')return paginate(filteredMats(),['Código','Descrição do material','Unidade','Categoria',''],r=>`<tr><td><button class="code" data-do="material/${mats.indexOf(r)}">${esc(r[0])}</button></td><td class="desc">${esc(r[1])}</td><td>${esc(r[2])}</td><td>${r[3]?badge(r[3],'blue'):'<small>Sem categoria</small>'}</td><td>${edit('material/'+mats.indexOf(r),'Editar material')}</td></tr>`)
  if(page==='cats')return paginate(cats.filter(r=>match(r.join(' '))&&(!fl||r[1]===fl)),['Categoria','Grupo','Materiais classificados',''],r=>`<tr><td>${esc(r[0])} ${r[2]?'':badge('Inativa','sub')}</td><td>${esc(r[1])}</td><td>${mats.filter(m=>m[3]===r[0]).length}</td><td>${edit('category/'+cats.indexOf(r))}</td></tr>`)
@@ -120,14 +122,15 @@ function dataset(){
 }
 function render(){
  nav()
- const current=({home,extra:complements,rules:rulesPage,sim:simulator,pub:publishPage}[page]||list)
+ const current=({home,labor:engineeringLabor.view,extra:complements,rules:rulesPage,sim:simulator,pub:publishPage}[page]||list)
  root.innerHTML=`<div class="workspace">${current()}</div>`
  if(page==='sim')showCalc();if(page==='pub')updateScope()
 }
 function go(p,filter='',system=''){
  if(pop.open)pop.close()
  page=p;q='';num=0;fl=filter;sc=system;document.body.classList.remove('navOpen')
- render();window.scrollTo(0,0);$('#side').scrollTop=0
+ if(page==='labor')engineeringLabor.load();else render()
+ window.scrollTo(0,0);$('#side').scrollTop=0
 }
 function toast(message){
  clearTimeout(runTimer);$('#toast').innerHTML=I('CircleCheck')+esc(message);$('#toast').classList.add('show')
@@ -146,6 +149,7 @@ document.addEventListener('click',event=>{
  if(a==='go')go(v)
  else if(a==='status')go('sync',states[+v])
  else if(a==='device')go('sync','',v)
+ else if(page==='labor'&&(a==='refresh'||a==='labor')){if(!busy)engineeringLabor.action(a==='refresh'?'refresh':v).catch(onProblem)}
  else if(a==='close')pop.close()
  else if(a==='prev'||a==='next'){num+=a==='prev'?-1:1;$('#dataset').innerHTML=dataset()}
  else if(a==='clear'){q=fl=sc='';num=0;render()}

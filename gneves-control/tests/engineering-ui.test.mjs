@@ -15,7 +15,7 @@ const files = new Set([
   'releases.js','server-panel.js','server-panel.css','session-panel.js','session-panel.css',
   'office.js','assets/gneves.webp',
   ...['index.html','design.css','icon.svg','marca.svg','inter.woff2','icons.js','blueprints.js',
-      'painel.js','editor.js','import.js','rules.js'].map(n=>'engineering/'+n)
+      'painel.js','labor.js','editor.js','import.js','rules.js'].map(n=>'engineering/'+n)
 ]);
 const types = {html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',woff2:'font/woff2'};
 const server = createServer((req,res)=>{
@@ -148,6 +148,8 @@ function admin(state,action,payload) {
 }
 
 async function intercept(page,role,state,calls,errors) {
+  state.labor = []
+  state.laborCalls = []
   await page.route('**/*',async route=>{
     const req = route.request(), url = new URL(req.url());
     if (url.origin === origin) return route.continue();
@@ -159,6 +161,23 @@ async function intercept(page,role,state,calls,errors) {
       const body = req.postDataJSON();
       if (url.pathname === '/functions/v1/georede-access-login') {
         result = {access_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+3600};
+      } else if (url.pathname === '/rest/v1/rpc/pontogeo_labor') {
+        assert.equal(role,'master');
+        assert.equal(req.headers().authorization,'Bearer synthetic');
+        const {p_action:action,p_payload:r} = body;
+        state.laborCalls.push(action);
+        if (action === 'list') {
+          assert.deepEqual(r,{});
+          if(state.laborUnavailable)return route.fulfill({status:500,headers,json:{message:'Indisponível'}});
+        } else {
+          assert.equal(action,'save');
+          const index=state.labor.findIndex(item=>item.code===r.code);
+          if((state.labor[index]?.revision??0)!==r.expected_revision)
+            return route.fulfill({status:409,headers,json:{message:'Atualize a lista.'}});
+          const {expected_revision,...fields}=r;
+          state.labor[index<0?state.labor.length:index]={...fields,revision:expected_revision+1};
+        }
+        result={ok:true,items:state.labor};
       } else if (url.pathname === '/rest/v1/rpc/pontogeo_engineering') {
         calls.push(body.p_action);
         assert.equal(role,'master');
@@ -305,6 +324,60 @@ async function run(browser,role) {
     await go('sim');
     await byId('erScope').selectOption('published');
     await shown(totals,'18 M');
+    assert.deepEqual(state.laborCalls,[]);
+    const labor = async (id,text)=>byId('labor'+id).fill(text);
+    const laborAlert=byId('popup').locator('[role="alert"]');
+    const saveLabor=()=>action('labor/save').click();
+    await go('labor');
+    await shown(content,'Nenhum serviço cadastrado');
+    await action('labor/new').click();
+    await labor('Code',' 000a ');
+    await labor('Unit','m²');
+    await labor('Description','Execução de <teste> & serviço');
+    for(const qty of ['0','-2','1.000,25','0,1234567','1000000000','NaN']){
+      await labor('Quantity',qty);
+      await saveLabor();
+      await shown(laborAlert,'quantidade positiva');
+    }
+    assert.deepEqual(state.laborCalls,['list']);
+    await labor('Quantity','1,250001');
+    await saveLabor();
+    await closed();
+    assert.deepEqual(state.labor,[{code:'000A',unit:'m²',description:'Execução de <teste> & serviço',quantity:1.250001,revision:1}]);
+    await shown(content,'Execução de <teste> & serviço');
+    assert.equal(await content.locator('teste').count(),0);
+    await action('labor/new').click();
+    await labor('Code','000a');
+    await saveLabor();
+    await shown(laborAlert,'Código já cadastrado');
+    await byId('popup').getByText('Cancelar').click();
+    await byId('q').fill('execucao 000a');
+    await action('labor/0').click();
+    assert.equal(await byId('laborCode').isEditable(),false);
+    assert.equal(await byId('laborQuantity').inputValue(),'1,250001');
+    await labor('Quantity','0.01');
+    await saveLabor();
+    await closed();
+    assert.equal(state.labor[0].revision,2);
+    assert.equal(state.labor[0].quantity,0.01);
+    await action('labor/0').click();
+    state.labor[0].revision++;
+    state.labor[0].quantity=2;
+    await labor('Quantity','99');
+    await saveLabor();
+    await shown(laborAlert,'atualize a lista');
+    assert.equal(await byId('laborQuantity').inputValue(),'99');
+    assert.equal(state.labor[0].quantity,2);
+    await byId('popup').getByText('Cancelar').click();
+    state.laborUnavailable=true;
+    await action('labor/refresh').click();
+    await shown(content,'Não foi possível carregar');
+    assert.equal(await action('labor/new').count(),0);
+    state.laborUnavailable=false;
+    await action('labor/refresh').click();
+    await shown(content,'Execução de <teste> & serviço');
+    assert.deepEqual(state.laborCalls,['list','save','save','save','list','list']);
+    await page.screenshot({path:'review/engineering-labor.png'});
     await go('home');
     await byId('side').locator('[data-do="back"]').click();
     await page.locator('#engineeringFrame').waitFor({state:'detached'});

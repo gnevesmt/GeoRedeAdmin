@@ -233,6 +233,16 @@ function launchEngineering(){
        if(!active()||!result?.ok)throw Error('Confira sua sessão do Control.');
        return result;
      },
+     async labor(action,values={}){
+       if(!active()||!['list','save'].includes(action))throw Error('Acesso exclusivo do Master.');
+       if(PREVIEW_MODE&&action!=='list')throw Error('Painel em modo consulta.');
+       await ensureSession();
+       if(!active())throw Error('A sessão do Master foi encerrada.');
+       const result=await http('/rest/v1/rpc/pontogeo_labor',{p_action:action,p_payload:action==='list'?{}:values},true,AbortSignal.timeout(45000));
+       if(!active())throw Error('A sessão do Master foi encerrada.');
+       if(result?.ok!==true||!Array.isArray(result.items))throw Error('Resposta incompleta do cadastro de mão de obra.');
+       return result.items;
+     },
      navigate(product){
        if(!active())return;
        closeEngineering();
@@ -242,7 +252,7 @@ function launchEngineering(){
    }));
    frame.focus();
  },{once:true});
- frame.src='./engineering/index.html?v=20261223-r1';
+ frame.src='./engineering/index.html?v=20261227-mdo';
  document.querySelectorAll('body > header,body > main').forEach(e=>{e.inert=true});
  document.body.append(frame);
 }
